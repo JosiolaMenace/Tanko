@@ -9,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QObject, QRunnable, QThreadPool, QTimer, Signal, Qt
+from PySide6.QtCore import QLocale, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 
 from . import books, metadata, names, works
 

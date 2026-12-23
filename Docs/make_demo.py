@@ -476,7 +476,7 @@ SERIES = [
     dict(title="Le Col du vent", cover="Le Col\ndu vent", artist="Lucie Maréchal", scene="peaks", colors=FOREST,
          name="BD/Lucie Maréchal/Le Col du vent T{:02d} (Lucie Maréchal) (2016)", volumes=[1, 2, 3], pages=8),
     dict(title="Quiet Gutters", cover="Quiet\nGutters", artist="Io Minase", scene="gutters", colors=["#FBF6EA", "#E5372B", "#17161A"],
-         name="English/Quiet Gutters (Io Minase) (2023) [EN]", volumes=[1], pages=8),
+         name="English/Quiet Gutters v{:02d} (Io Minase) (2023) [EN]", volumes=[1], pages=8),
     dict(title="Lanterns", artist="Io Minase", scene="rings", colors=WARM,
          name="English/Lanterns/Lanterns v{:02d} (Io Minase) (2022) [EN]", volumes=[1, 2, 3], pages=8),
 ]
