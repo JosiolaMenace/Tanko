@@ -15,3 +15,12 @@ Tanko.app/
 .build/
 build/
 .DS_Store
+*.dmg
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
+Windows/dist/
+Windows/build/

@@ -357,14 +357,15 @@ private struct WordsButton: View {
 
 struct HelpCard: View {
     let close: () -> Void
-    private let columns: [[(String, String)]] = [
+    private var columns: [[(String, String)]] { [
         [("← →", "Turn page, as the book reads"), ("Space / ⇧Space", "Scroll then turn / go back"),
-         ("Click sides", "Turn page"), ("Click centre", "Show or hide controls"), ("T", "All pages"), ("G", "Go to page"),
+         ("Click edges", "Turn page"), ("Click centre", "Show or hide controls"), ("T", "All pages"), ("G", "Go to page"),
          ("B", "Bookmark"), ("N  P", "Next / previous volume"), ("Esc", "Leave full screen, then book")],
         [("F", "Full screen, OCR-friendly"), ("D", "One or two pages"), ("V", "Long strip"), ("R", "Reading direction"),
          ("W", "Fit width"), ("C", "Crop margins"), ("S", "Shift page pairing"), ("+  −  Z", "Zoom in, out, reset"),
-         ("U", "Look up words under the pointer"), ("A", "Add the word to Anki"), ("L", "Select text on the page"), ("⌘C  ⇧⌘C", "Copy page image / its text")],
-    ]
+         ("L", "Select text on the page"), ("⌘C  ⇧⌘C", "Copy page image / its text")]
+            + (Uyomi.shared.available ? [("U", "Look up words under the pointer"), ("A", "Add the word to Anki")] : []),
+    ] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {

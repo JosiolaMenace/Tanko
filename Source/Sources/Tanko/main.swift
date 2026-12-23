@@ -261,6 +261,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
             return true
         }
         guard let action = item.action else { return true }
+        if action == #selector(toggleWords) {
+            item.isHidden = !Uyomi.shared.available
+            guard state.reader?.words.offered == true else { return false }
+        }
         let always: Set<Selector> = [#selector(addManga(_:)), #selector(refresh), #selector(find),
                                      #selector(showSettings), #selector(showDuplicates), #selector(showStatistics), #selector(openRecent(_:))]
         if always.contains(action) { return true }

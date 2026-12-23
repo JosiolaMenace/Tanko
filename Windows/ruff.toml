@@ -1,0 +1,4 @@
+line-length = 180
+[lint]
+select = ["E", "F", "W", "B", "I"]
+ignore = ["E501", "B905"]

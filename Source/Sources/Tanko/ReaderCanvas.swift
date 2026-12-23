@@ -64,6 +64,11 @@ final class ReaderCanvas: NSScrollView {
     private var swipeTurned = false
     private var swipeScrolled = false
     private var lastWheelTurn = Date.distantPast
+    private var lastPan = Date.distantPast
+    /// How far two fingers travel before the page turns: a clear swipe, not a nudge.
+    private let swipeToTurn: CGFloat = 140
+    /// The share of the width, on each side, where a click turns the page.
+    private let clickEdge: CGFloat = 0.15
     private var dragStart: CGPoint?
     private var dragged = false
 
@@ -327,18 +332,22 @@ final class ReaderCanvas: NSScrollView {
         }
 
         let isGesture = !event.phase.isEmpty || !event.momentumPhase.isEmpty
-        if event.phase == .began { (swipe, swipeTurned, swipeScrolled) = (.zero, false, false) }
+        if event.phase == .began {
+            // A swipe right after moving around the page still belongs to that movement.
+            (swipe, swipeTurned, swipeScrolled) = (.zero, false, Date().timeIntervalSince(lastPan) < 0.35)
+        }
 
         if isGesture {
             if swipeTurned { return }
             if swipeScrolled || canMove(dx, dy) {
                 swipeScrolled = true
+                if canMove(dx, dy) { lastPan = Date() }
                 return super.scrollWheel(with: event)
             }
             guard event.momentumPhase.isEmpty else { return }
             swipe.x += dx
             swipe.y += dy
-            if max(abs(swipe.x), abs(swipe.y)) > 40 {
+            if max(abs(swipe.x), abs(swipe.y)) > swipeToTurn {
                 swipeTurned = true  // one swipe, one page
                 turn(byX: swipe.x, y: swipe.y)
             }
@@ -406,12 +415,15 @@ final class ReaderCanvas: NSScrollView {
     override func mouseUp(with event: NSEvent) {
         defer { dragStart = nil }
         guard dragStart != nil, !dragged else { return }
-        // A click on the word being looked up must not turn the page.
-        if let shown = model.words.shown, let at = place(at: viewportPoint(event)), at.page == shown.page,
-           shown.word.boxes.contains(where: { CGRect(box: $0)?.contains(at.at) == true }) { return }
+        if let shown = model.words.shown {
+            // While a word is looked up, a click never turns the page: on the word it does nothing, elsewhere it closes the card.
+            if let at = place(at: viewportPoint(event)), at.page == shown.page,
+               shown.word.boxes.contains(where: { CGRect(box: $0)?.contains(at.at) == true }) { return }
+            return model.words.close()
+        }
         let x = viewportPoint(event).x / bounds.width
-        if model.isStrip || (0.3...0.7).contains(x) { return model.toggleControls() }
-        model.turn((x > 0.7) != model.prefs.rightToLeft ? 1 : -1)
+        if model.isStrip || (clickEdge...1 - clickEdge).contains(x) { return model.toggleControls() }
+        model.turn((x > 0.5) != model.prefs.rightToLeft ? 1 : -1)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

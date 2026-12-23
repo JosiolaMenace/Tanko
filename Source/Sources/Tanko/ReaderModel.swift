@@ -309,7 +309,7 @@ final class ReaderModel: ObservableObject {
     // MARK: Text
 
     func toggleWords() {
-        guard Uyomi.shared.available else { return say("Looking words up needs Uyomi") }
+        guard Uyomi.shared.available else { return }
         guard words.offered else { return say("This book isn’t in Japanese") }
         words.toggle()
         say(words.on ? "Rest the pointer on a word" : "Word lookup off")

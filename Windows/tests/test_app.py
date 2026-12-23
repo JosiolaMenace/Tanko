@@ -1,0 +1,279 @@
+"""Drives the real window: library, reader, saving. Runs without a screen with QT_QPA_PLATFORM=offscreen."""
+import json
+import os
+import time
+import zipfile
+from io import BytesIO
+
+import pytest
+from PIL import Image, ImageDraw
+from PySide6.QtCore import QPoint, QPointF, Qt, QThreadPool
+from PySide6.QtGui import QWheelEvent
+from PySide6.QtTest import QTest
+from PySide6.QtWidgets import QApplication, QDialog
+
+from tanko import theme
+from tanko.app import EditDialog, SettingsDialog, Window
+from tanko.library import Library
+
+Key = Qt.Key
+
+
+@pytest.fixture(scope="session")
+def app():
+    app = QApplication.instance() or QApplication([])
+    app.setFont(theme.font(13))
+    return app
+
+
+def book(path, pages=6, size=(300, 440)):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as z:
+        for i in range(pages):
+            image, data = Image.new("RGB", size, "white"), BytesIO()
+            ImageDraw.Draw(image).rectangle((40, 50, size[0] - 60, size[1] - 70), fill=(20 * i, 60, 90))
+            image.save(data, "PNG")
+            z.writestr(f"{i:02d}.png", data.getvalue())
+
+
+def pause(ms):
+    """Like QTest.qWait, which would keep Python's lock and starve the background work."""
+    end = time.monotonic() + ms / 1000
+    while time.monotonic() < end:
+        QApplication.processEvents()
+        time.sleep(.002)
+
+
+def wait(until, seconds=15):
+    end = time.monotonic() + seconds
+    while not until():
+        assert time.monotonic() < end, "took too long"
+        pause(10)
+
+
+@pytest.fixture
+def window(app, tmp_path, monkeypatch):
+    monkeypatch.setenv("TANKO_HOME", str(tmp_path / "home"))
+    for v in (1, 2, 4):
+        book(tmp_path / "Books" / "Ren Asagiri" / f"Paper Harbour v0{v} (Ren Asagiri) [EN].cbz")
+    book(tmp_path / "Books" / "Aya Mori" / "Lanterns v01 (Aya Mori).cbz")
+    book(tmp_path / "Books" / "Long Way" / "Long Way c01.cbz", 3, (200, 900))
+    (tmp_path / "Books" / "Broken v01.cbz").write_bytes(b"not an archive")
+    window = Window(Library())
+    window.resize(1000, 700)
+    window.show()
+    window.library.add([str(tmp_path / "Books")])
+    wait(lambda: len(window.library.books) == 6 and len(window.library.probes) == 6)
+    pause(50)
+    yield window
+    window.close()
+    window.deleteLater()
+    QThreadPool.globalInstance().waitForDone(3000)
+    pause(20)
+
+
+def work(window, title):
+    return next(w for w in window.library.catalog.works if w.title == title)
+
+
+def read(window, title, index=0):
+    window.open(work(window, title).books[index])
+    reader = window.reader
+    wait(lambda: reader.loader and all(p in reader.loader.images for p in reader.current))
+    return reader
+
+
+def press(window, *keys):
+    for key in keys:
+        QTest.keyClick(window.reader or window, key)
+
+
+def wheel(reader, dx=0, dy=0, steps=1, phase=Qt.ScrollPhase.NoScrollPhase):
+    for _ in range(steps):
+        at = QPointF(500, 350)
+        event = QWheelEvent(at, reader.canvas.mapToGlobal(at), QPoint(), QPoint(dx, dy), Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier, phase, False)
+        QApplication.sendEvent(reader.canvas, event)
+
+
+def test_library_groups_and_finds(window):
+    harbour = work(window, "Paper Harbour")
+    assert [len(harbour.books), harbour.editions[0].missing, harbour.artists] == [3, [3], ["Ren Asagiri"]]
+    for grouping in ("Artists", "Folders", "Series"):
+        window.library.set("grouping", grouping)
+        pause(20)
+    assert any(s[0] == "Ren Asagiri" for s in window.shelf.by_artist(window.library.catalog.works))
+    for query in ("asagiri", "paper harbor", "harbour 2", "nothing like it"):
+        window.shelf.search.setText(query)
+        pause(150)
+    window.shelf.show_("work", harbour.id)
+    window.shelf.show_("artist", "Ren Asagiri")
+    assert window.shelf.back() and window.shelf.back() and not window.shelf.back()
+
+
+def test_pages_turn_as_the_book_reads(window):
+    reader = read(window, "Paper Harbour")
+    assert reader.prefs["rtl"] and reader.current == [0]
+    press(window, Key.Key_Left)
+    assert reader.current == [1, 2]
+    press(window, Key.Key_Right)
+    assert reader.current == [0]
+    press(window, Key.Key_R, Key.Key_Right)
+    assert reader.current == [1, 2]
+    press(window, Key.Key_D)
+    assert reader.current == [1]
+    press(window, Key.Key_V)
+    assert reader.strip and len(reader.canvas.frames) == 6
+    press(window, Key.Key_V, Key.Key_C, Key.Key_W, Key.Key_W, Key.Key_H, Key.Key_Escape, Key.Key_T, Key.Key_Escape, Key.Key_B)
+    assert reader.bookmarked and window.reader is reader
+    press(window, Key.Key_End)
+    assert window.library.state(reader.book)["finished"]
+    press(window, Key.Key_Right)
+    assert reader.end.isVisible()
+    press(window, Key.Key_Right)
+    assert window.reader is not reader and window.library.info(window.reader.book).volume == 2
+    wait(lambda: window.reader.sizes)
+    assert not window.reader.prefs["rtl"]   # remembered for the whole series
+    press(window, Key.Key_Escape)
+    assert window.reader is None
+
+
+def test_pairing_shifts(window):
+    reader = read(window, "Paper Harbour")
+    press(window, Key.Key_S)
+    assert reader.current == [0, 1]
+    press(window, Key.Key_S)
+    assert reader.current == [0]
+
+
+def test_a_nudge_does_not_turn_the_page_but_a_swipe_does_once(window):
+    reader = read(window, "Paper Harbour")
+    begin = Qt.ScrollPhase.ScrollUpdate
+    wheel(reader, dx=31, steps=8, phase=begin)       # left to right: forward in a right-to-left book
+    assert reader.spread == 0
+    pause(230)
+    wheel(reader, dx=31, steps=40, phase=begin)
+    assert reader.spread == 1
+    pause(230)
+    wheel(reader, dy=-31, steps=5, phase=begin)
+    assert reader.spread == 1
+    pause(230)
+    wheel(reader, dy=-120)                           # one notch of a mouse wheel
+    assert reader.spread == 2
+
+
+def test_a_wide_view_scrolls_before_it_turns(window):
+    reader = read(window, "Paper Harbour")
+    press(window, Key.Key_W)
+    assert reader.canvas.at.y() == 0
+    wheel(reader, dy=-120)
+    assert reader.canvas.at.y() > 0 and reader.spread == 0
+    for _ in range(12):
+        if reader.spread:
+            break
+        press(window, Key.Key_Space)
+    assert reader.spread == 1 and reader.canvas.at.y() == 0
+
+
+def test_clicks(window):
+    reader = read(window, "Paper Harbour")
+    reader.show_controls(False)
+    size = reader.canvas.size()
+    for x, spread in ((.2, 0), (.8, 0), (.05, 1), (.95, 0)):
+        reader.show_controls(False)
+        QTest.mouseClick(reader.canvas, Qt.MouseButton.LeftButton, pos=QPoint(round(size.width() * x), size.height() // 2))
+        assert reader.spread == spread
+    QTest.mouseClick(reader.canvas, Qt.MouseButton.LeftButton, pos=QPoint(size.width() // 2, size.height() // 2))
+    assert reader.top.isVisible()
+
+
+def test_zoom_and_crop(window):
+    reader = read(window, "Paper Harbour")
+    press(window, Key.Key_Left)
+    wait(lambda: all(p in reader.loader.content for p in reader.current))
+    before = reader.canvas.frames[1].width()
+    press(window, Key.Key_C)
+    left, top, right, bottom = reader.canvas.parts[1]
+    assert left > .08 and top > .06 and right < .9 and bottom < .95
+    page, x, y = reader.canvas.place(reader.canvas.frames[1].center())
+    assert page == 1 and abs(x - (left + right) / 2) < .01 and abs(y - (top + bottom) / 2) < .01
+    box = reader.canvas.rect_on(1, (left, top, right - left, bottom - top))
+    assert abs(box.width() - reader.canvas.frames[1].width()) < 1.5
+    press(window, Key.Key_C, Key.Key_Plus)
+    assert reader.zoom > 1 and reader.canvas.frames[1].width() > before
+    press(window, Key.Key_Z)
+    assert reader.zoom == 1
+
+
+def test_a_webtoon_opens_as_a_strip(window):
+    reader = read(window, "Long Way")
+    assert reader.strip
+    press(window, Key.Key_End, *[Key.Key_PageDown] * 8)
+    assert window.library.state(reader.book).get("finished")
+
+
+def test_a_broken_file_says_so(window):
+    window.open(work(window, "Broken").books[0])
+    wait(lambda: window.reader.failed_)
+    assert window.reader.message.isVisible() and window.reader.message.text()
+    press(window, Key.Key_Escape)
+    assert window.reader is None
+
+
+def test_full_screen_can_be_left(window):
+    read(window, "Lanterns")
+    press(window, Key.Key_F)
+    assert window.isFullScreen()
+    press(window, Key.Key_Escape)
+    assert not window.isFullScreen() and window.reader
+    press(window, Key.Key_Escape)
+    assert window.reader is None
+    window.toggle_full_screen()
+    press(window, Key.Key_Escape)
+    assert not window.isFullScreen()
+
+
+def test_progress_is_kept(window, tmp_path):
+    reader = read(window, "Paper Harbour", 1)
+    press(window, Key.Key_Left)
+    press(window, Key.Key_Escape)
+    window.library.save()
+    saved = json.loads((tmp_path / "home" / "APPDATA" / "library.json").read_text(encoding="utf-8"))
+    assert saved["states"][reader.book.id]["page"] == 1
+    again = Library()
+    wait(lambda: again.scanned)
+    assert again.continue_reading()[0].id == reader.book.id
+    again.save()
+
+
+def test_progress_follows_a_moved_folder(window, tmp_path):
+    read(window, "Lanterns")
+    press(window, Key.Key_Left, Key.Key_Escape)
+    os.rename(tmp_path / "Books" / "Aya Mori", tmp_path / "Books" / "Elsewhere")
+    window.library.rescan()
+    wait(lambda: any("Elsewhere" in b.id for b in window.library.books))
+    assert window.library.state(next(b for b in window.library.books if "Elsewhere" in b.id))["page"] == 1
+
+
+def test_corrections(window):
+    library = window.library
+    library.edit(work(window, "Lanterns"), "Lampions", ["Aya Mori"], "fr")
+    wait(lambda: any(w.title == "Lampions" for w in library.catalog.works))
+    found = work(window, "Lampions")
+    assert found.artists == ["Aya Mori"] and found.editions[0].language == "fr"
+    library.combine(found, work(window, "Paper Harbour"))
+    wait(lambda: any(len(w.books) == 4 for w in library.catalog.works))
+    dialog = EditDialog(window, found)
+    dialog.show()
+    dialog.reject()
+
+
+def test_word_lookup_is_only_in_settings(window, tmp_path):
+    reader = read(window, "Paper Harbour")
+    assert not reader.words.offered and not reader.buttons["words"].isVisibleTo(reader.top)
+    press(window, Key.Key_U, Key.Key_A)
+    assert not reader.words.active and not reader.toast.isVisible()
+    dialog = SettingsDialog(window)
+    dialog.show()
+    dialog.show_words("That folder doesn’t hold Uyomi’s source code.")
+    assert window.library["uyomi"] == ""
+    dialog.done(QDialog.DialogCode.Accepted)

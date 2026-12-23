@@ -70,6 +70,8 @@ check("organise", shape(mine), [
 ])
 check("mixed folder", shape(organise(["Stuff/Naruto v01.cbz", "Stuff/Naruto v02.cbz", "Stuff/Bleach v01.cbz", "Stuff/Foo.cbz"])),
       ["Bleach [Tite Kubo] ?:1", "Foo [] ?:1", "Naruto [Masashi Kishimoto] ?:2"])
+check("folder named after the artist", shape(organise(["Books/Ren Asagiri/Paper Harbour v01 (Ren Asagiri) [EN].cbz", "Books/Ren Asagiri/Paper Harbour v02 (Ren Asagiri) [EN].cbz"])),
+      ["Paper Harbour [Ren Asagiri] en:2"])
 check("sequels stay apart", organise(["Dragon Ball/01.cbz", "Dragon Ball Z/01.cbz", "Dragon Ball Super/01.cbz"]).works.count, 3)
 check("same title, other artist", organise(["Monster (Naoki Urasawa)/01.cbz", "Monster (John Smith)/01.cbz"]).works.count, 1)
 let two = organise(["French/Bonne nuit Punpun/T01 (Asano) (2012).cbz", "Japanese/おやすみプンプン/第01巻"])

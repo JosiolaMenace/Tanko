@@ -268,6 +268,8 @@ struct SettingsSheet: View {
     @AppStorage("openFullScreen") private var fullScreen = false
     @AppStorage("combineWorks") private var combine = true
     @AppStorage("hoverLookup") private var lookup = true
+    @ObservedObject private var uyomi = Uyomi.shared
+    @State private var problem: String?
     @AppStorage("titleLanguage") private var titles = "mine"
     @AppStorage("backdrop") private var backdrop = Backdrop.black
 
@@ -285,14 +287,23 @@ struct SettingsSheet: View {
                 Text("Manga reads right to left; folders named BD or Comics read left to right, and tall webtoons scroll. Changing any of these while reading is remembered for that series.")
                     .font(.system(size: 11)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
             }
-            section("Dictionary") {
-                if Uyomi.shared.available {
+            section("Word lookup") {
+                if let folder = uyomi.folder {
                     row("Look up words under the pointer") { Toggle("Look up words under the pointer", isOn: $lookup) }
-                    Text("Tankō asks Uyomi, so its dictionaries, Anki deck and settings are used here too. For books in Japanese.")
-                        .font(.system(size: 11)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Uses the dictionaries, settings and Anki deck of Uyomi, in \((folder.path as NSString).abbreviatingWithTildeInPath). For books in Japanese.")
+                            .font(.system(size: 11)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer()
+                        Button("Disconnect") { uyomi.connect(nil) }.buttonStyle(.link).font(.system(size: 12))
+                    }
                 } else {
-                    Text("To look words up while reading, install Uyomi from its source code, then reopen Tankō.")
-                        .font(.system(size: 12)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(alignment: .center, spacing: 16) {
+                        Text("Optional. Connect Uyomi, installed from its source code, to see what a Japanese word means by resting the pointer on it.")
+                            .font(.system(size: 11)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Button("Connect…", action: connect).buttonStyle(InkButton(outlined: true)).fixedSize()
+                    }
+                    if let problem { Text(problem).font(.system(size: 11)).foregroundStyle(Theme.red).fixedSize(horizontal: false, vertical: true) }
                 }
             }
             section("Library") {
@@ -310,6 +321,18 @@ struct SettingsSheet: View {
         .frame(width: 480)
         .onChange(of: combine) { library.settingsChanged() }
         .onChange(of: titles) { library.settingsChanged() }
+    }
+
+    /// The folder is always confirmed by the reader, even when it was found.
+    private func connect() {
+        let panel = NSOpenPanel()
+        panel.message = "Choose the folder of Uyomi’s source code"
+        panel.prompt = "Connect"
+        (panel.canChooseFiles, panel.canChooseDirectories) = (false, true)
+        panel.directoryURL = Uyomi.suggestion()
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        problem = Uyomi.isUyomi(folder) ? nil : "That folder doesn’t hold Uyomi’s source code with its .venv. The ready-made Uyomi app can’t be connected."
+        if problem == nil { uyomi.connect(folder) }
     }
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {

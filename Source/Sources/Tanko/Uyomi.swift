@@ -3,7 +3,7 @@ import AppKit
 /// Uyomi, the pop-up dictionary, run in the background without its windows: it reads the text of the pages and looks
 /// words up in the dictionaries, settings and Anki deck it already has. See Resources/uyomi_helper.py.
 @MainActor
-final class Uyomi {
+final class Uyomi: ObservableObject {
     static let shared = Uyomi()
 
     struct Hello: Decodable { var ready: Bool?, delay: Double?, key: String?, error: String? }
@@ -33,20 +33,43 @@ final class Uyomi {
         var boxes: [[CGFloat]]
     }
 
-    /// Uyomi's folder, with the Python it runs on. Its Mac app names the folder it was installed from.
-    let folder: URL? = {
-        let workspace = NSWorkspace.shared
-        var apps = workspace.urlsForApplications(withBundleIdentifier: "local.uyomi.launcher")
-        apps.append(FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Uyomi.app"))
-        for app in apps {
-            guard let path = try? String(contentsOf: app.appendingPathComponent("Contents/Resources/project_folder.txt"), encoding: .utf8) else { continue }
-            let folder = URL(fileURLWithPath: path.trimmingCharacters(in: .whitespacesAndNewlines))
-            if FileManager.default.isExecutableFile(atPath: python(folder).path) { return folder }
-        }
-        return nil
-    }()
+    /// Uyomi's source folder, once the reader has connected it in Settings. Nothing about it shows until then.
+    @Published private(set) var folder: URL? = UserDefaults.standard.string(forKey: "uyomiFolder")
+        .map { URL(fileURLWithPath: $0) }.flatMap { isUyomi($0) ? $0 : nil }
 
     var available: Bool { folder != nil }
+
+    /// Its code, and the Python environment it runs in.
+    static func isUyomi(_ folder: URL) -> Bool {
+        let files = FileManager.default
+        return files.isExecutableFile(atPath: python(folder).path) && files.fileExists(atPath: folder.appendingPathComponent("uyomi/pipeline.py").path)
+    }
+
+    /// Where Uyomi probably is: the folder its Mac app was installed from, else one called Uyomi near Tankō.
+    static func suggestion() -> URL? {
+        let files = FileManager.default
+        var apps = NSWorkspace.shared.urlsForApplications(withBundleIdentifier: "local.uyomi.launcher")
+        apps.append(files.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Uyomi.app"))
+        var folders = apps.compactMap {
+            try? String(contentsOf: $0.appendingPathComponent("Contents/Resources/project_folder.txt"), encoding: .utf8)
+        }.map { URL(fileURLWithPath: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        let here = Bundle.main.bundleURL.deletingLastPathComponent()
+        for near in [here, here.deletingLastPathComponent()] {
+            let inside = (try? files.contentsOfDirectory(at: near, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
+            folders += ([near] + inside).map { $0.appendingPathComponent("Uyomi") }
+        }
+        return folders.first(where: isUyomi)
+    }
+
+    /// nil disconnects.
+    func connect(_ new: URL?) {
+        stop()
+        failures = 0
+        folder = new
+        UserDefaults.standard.set(new?.path, forKey: "uyomiFolder")
+        if new != nil { UserDefaults.standard.set(true, forKey: "hoverLookup") }
+    }
+
     private(set) var hello = Hello()
 
     private nonisolated static func python(_ folder: URL) -> URL { folder.appendingPathComponent(".venv/bin/python") }

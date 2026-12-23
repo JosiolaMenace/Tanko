@@ -242,7 +242,12 @@ public enum Metadata {
             let names = Set(group.filter { $0.own.number != nil && !$0.own.name.isEmpty }.map { Names.key($0.own.name) })
             let folderKey = group[0].folder.map(Names.key) ?? ""
             let foreign = names.filter { !$0.contains(folderKey) && !folderKey.contains($0) }
-            let mixed = group[0].folder == nil || foreign.count >= 2
+            // A folder named after the artist written in the files holds that artist's works.
+            let artists = group.contains { d in
+                guard let folder = d.folder, !d.own.name.isEmpty, Names.key(d.own.name) != folderKey else { return false }
+                return d.own.artists.contains { Names.samePerson(folder, $0) }
+            }
+            let mixed = group[0].folder == nil || foreign.count >= 2 || artists
             let sharedName = names.count == 1 && group.count > 1
             for d in group {
                 var info = BookInfo()

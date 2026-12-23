@@ -1,20 +1,30 @@
 #!/bin/bash
 # Builds ../Tanko.app. Needs only the Xcode Command Line Tools.
+#   UNIVERSAL=1  for Apple silicon and Intel      DMG=1  also makes ../Tanko-<version>-macOS.dmg
 # Pick another icon with e.g.  ICON=3-Volumes ./build.sh  (designs are in Tools/make-icon.swift)
 set -euo pipefail
 cd "$(dirname "$0")"
 ICON="${ICON:-9-Gutters}"
-swift build -c release --product Tanko
-APP=../Tanko.app
+VERSION=2.2.0
+swift build -c release
+BINARY=.build/release/Tanko
+mkdir -p build
+if [ -n "${UNIVERSAL:-}" ]; then
+  for arch in arm64 x86_64; do
+    swift build -c release --product Tanko --triple "$arch-apple-macosx14.0" --scratch-path "build/$arch"
+  done
+  lipo -create build/arm64/release/Tanko build/x86_64/release/Tanko -output build/Tanko
+  BINARY=build/Tanko
+fi
+APP="${APP:-../Tanko.app}"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/Tanko "$APP/Contents/MacOS/Tanko"
-mkdir -p build
+cp "$BINARY" "$APP/Contents/MacOS/Tanko"
 rm -rf build/AppIcon.iconset
 swift Tools/make-icon.swift "$ICON" build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
-cp build/AppIcon.icns Resources/uyomi_helper.py "$APP/Contents/Resources/"
-cat > "$APP/Contents/Info.plist" <<'P'
+cp build/AppIcon.icns Resources/uyomi_helper.py ../LICENSE "$APP/Contents/Resources/"
+cat > "$APP/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -24,10 +34,11 @@ cat > "$APP/Contents/Info.plist" <<'P'
   <key>CFBundleExecutable</key><string>Tanko</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>2.1</string>
-  <key>CFBundleVersion</key><string>4</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>6</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.books</string>
+  <key>NSHumanReadableCopyright</key><string>Copyright © 2026 JosiolaMenace. GNU GPL v3.0 or later.</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>CFBundleDocumentTypes</key><array><dict>
     <key>CFBundleTypeName</key><string>Manga</string>
@@ -42,3 +53,12 @@ cat > "$APP/Contents/Info.plist" <<'P'
 P
 codesign --force --sign - "$APP"
 echo "Built $APP"
+
+if [ -n "${DMG:-}" ]; then
+  rm -rf build/dmg && mkdir -p build/dmg
+  cp -R "$APP" build/dmg/Tanko.app
+  cp ../LICENSE build/dmg/LICENSE.txt
+  ln -s /Applications build/dmg/Applications
+  hdiutil create -quiet -volname "Tankō $VERSION" -srcfolder build/dmg -ov -format UDZO "../Tanko-$VERSION-macOS.dmg"
+  echo "Built ../Tanko-$VERSION-macOS.dmg"
+fi
