@@ -100,6 +100,12 @@ If a guess is wrong, the pencil on the series page corrects the title, the artis
 combines or separates series. When Tankō isn't sure that two series are the same, it asks. Your answers are remembered,
 and always win.
 
+### Duplicates and statistics
+
+The **…** menu holds two more windows. **Duplicates** lists the volumes you have more than once, so you can remove the
+spare. **Reading Statistics** shows the volumes and pages you read, the time spent, and your last 30 days, counted on
+this computer only.
+
 ### Search
 
 Search by series, artist or volume, in Japanese or in romaji: `asagiri`, `punpun 3`, `shuuden`. Small typos are
@@ -115,7 +121,7 @@ forgiven.
 - **Crop margins** (**C**) and **fit width** (**W**) for small screens.
 - **Bookmarks**, a **grid of all pages**, and the next volume offered at the end of each one.
 - **Page turns you mean.** With a touchpad, the page turns on a clear swipe, once for each swipe, and not on a slight
-  brush.
+  brush. Going back lands where you left the previous page, at the zoom you have now.
 
 These choices are remembered for each series.
 
@@ -131,7 +137,17 @@ Press **F** for full screen. Tankō uses an ordinary window without a border, on
 capture the screen or draw over it keep working. The controls stay away from the drawings, and pages are drawn sharply at
 the size you see. You can also copy the page as an image (**⌘C** on a Mac, **Ctrl+C** on Windows).
 
-On a Mac, press **L** to select the text of the page directly, vertical Japanese included.
+### Copying the text
+
+Press **L**, then drag over the text to select it, vertical Japanese included, and copy it. A double click takes a whole
+bubble on Windows. **⇧⌘C** on a Mac, or **Ctrl+Shift+C** on Windows, copies all the text of the page at once. The text is
+read on your computer:
+
+- **On a Mac**, by macOS itself.
+- **On Windows 11**, by the Snipping Tool that comes with Windows. If it is missing, install it from the Microsoft Store.
+  The first time takes a few seconds: Tankō keeps its own copy of the files it needs.
+- **On Windows 10**, by Windows' built-in recognition, for the languages you add in **Settings › Time & Language ›
+  Language** with their *optical character recognition*. It is less accurate, and poor with vertical text.
 
 ## Optional: look up words
 
@@ -175,8 +191,9 @@ dictionaries and Anki deck. **Disconnect**, in the same place, removes it all.
 | **N**, **P** | Next or previous volume |
 | **H** | All shortcuts |
 | **Esc** | Close what is open, leave full screen, then go back to the library |
-| **⌘C** / **Ctrl+C** | Copy the page as an image |
-| **L**, **⇧⌘C** | Mac only: select the text of the page, or copy all of it |
+| **⌘C** / **Ctrl+C** | Copy the selected text, or else the page as an image |
+| **L** | Select text on the page |
+| **⇧⌘C** / **Ctrl+Shift+C** | Copy all the text of the page |
 | **U**, **A** | With Uyomi connected: word lookup on or off, add the word to Anki |
 
 ## Mac and Windows
@@ -188,10 +205,9 @@ Both read the same formats, recognise names in the same way and follow the light
 | Library, series pages, search, corrections | Yes | Yes |
 | Reader, full screen for OCR tools, bookmarks | Yes | Yes |
 | Optional word lookup with Uyomi | Yes | Yes, still new: please report problems |
-| Selecting text on the page | Yes | No |
-| Finding duplicate volumes | Yes | No |
-| Reading statistics | Yes | No |
-| HEIC and JPEG XL images | Yes | No |
+| Selecting and copying text on the page | Yes | Yes, best on Windows 11 |
+| Duplicates and reading statistics | Yes | Yes |
+| HEIC and JPEG XL images | Yes | Yes |
 
 | Mac, dark | Windows |
 |---|---|
@@ -208,7 +224,8 @@ No. If a folder can't be found, Tankō says so, and **Locate…** lets you show 
 folders are recognised by their name.
 
 **Can Tankō delete my files?**
-Only on a Mac, only in the Duplicates window, and only to the Trash after asking you. The Windows version never does.
+Only in the Duplicates window (in the **…** menu), and only to the Trash or Recycle Bin, after asking you. It never
+removes the last copy of a volume.
 
 **An EPUB doesn't open.**
 Tankō reads EPUBs made of images, as manga usually are, not novels. Files with copy protection (DRM) or a password can't be
@@ -263,7 +280,7 @@ portable zip and, with [Inno Setup](https://jrsoftware.org/isinfo.php), the inst
 | `Windows/tests`, `Windows/packaging` | Windows: tests and installer |
 | `Docs` | This page's pictures, and the script that drew their books |
 
-GitHub tests every change on both systems. A tag such as `v2.2.0` prepares a release.
+GitHub tests every change on both systems. A tag such as `v2.3.0` prepares a release.
 
 ## Licence
 
