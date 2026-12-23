@@ -4,7 +4,7 @@ import re
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules
 from PySide6.QtCore import qVersion
 
 sys.path.insert(0, SPECPATH)
@@ -29,6 +29,7 @@ app = Analysis([str(WINDOWS / "packaging" / "app_main.py")], pathex=[str(WINDOWS
                datas=[(ICON, "."), (str(ROOT / "Source" / "Resources" / "uyomi_helper.py"), "."), (str(ROOT / "LICENSE"), "."),
                       (str(ROOT / "THIRD_PARTY.md"), "."), *collect_data_files("pykakasi"), *collect_data_files("pypdfium2"),
                       *collect_data_files("pypdfium2_raw")],
+               hiddenimports=collect_submodules("winrt"),
                excludes=["tkinter", "numpy", "pytest", "PyInstaller", "PySide6.QtNetwork"])
 app.binaries = [entry for entry in app.binaries if not useless(entry[0])]
 app.datas = [entry for entry in app.datas if not useless(entry[0])]

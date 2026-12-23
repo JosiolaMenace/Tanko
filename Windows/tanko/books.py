@@ -10,12 +10,15 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
+import pillow_heif
+import pillow_jxl  # noqa: F401 — teaches Pillow to open JPEG XL
 from PIL import Image, ImageOps
 
 from . import archive, metadata, names
 
+pillow_heif.register_heif_opener()
 Image.MAX_IMAGE_PIXELS = None   # webtoon pages are very tall
-IMAGES = {".jpg", ".jpeg", ".jpe", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif"}
+IMAGES = {".jpg", ".jpeg", ".jpe", ".png", ".webp", ".gif", ".bmp", ".tif", ".tiff", ".avif", ".heic", ".heif", ".jxl"}
 ARCHIVES = {".cbz", ".zip", ".cbr", ".rar", ".cb7", ".7z", ".cbt", ".tar", ".epub"}
 
 
@@ -67,6 +70,16 @@ def image_files(folder):
     with os.scandir(folder) as items:
         found = [e.path for e in items if e.is_file() and is_page(e.name)]
     return sorted(found, key=lambda p: names.natural(os.path.basename(p)))
+
+
+def size_on_disk(path):
+    try:
+        if os.path.isdir(path):
+            with os.scandir(path) as items:
+                return sum(e.stat().st_size for e in items if e.is_file())
+        return os.path.getsize(path)
+    except OSError:
+        return 0
 
 
 def scan(root):

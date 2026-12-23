@@ -170,6 +170,18 @@ def test_open(kind, tmp_path):
     assert folder is None or not Path(folder).exists()
 
 
+@pytest.mark.parametrize("kind, pack_", [("heic", "HEIF"), ("jxl", "JXL")])
+def test_newer_pictures(kind, pack_, tmp_path):
+    folder = tmp_path / "Lanterns v01"
+    folder.mkdir()
+    for i in range(3):
+        Image.new("RGB", (300, 440), (200, 40, 60 * i)).save(folder / f"{i}.{kind}", pack_)
+    assert [b.title for b in books.scan(tmp_path)] == ["Lanterns v01"]
+    pages = books.open_book(folder)
+    assert pages.sizes == [(300, 440)] * 3 and abs(pages.image(2).getpixel((150, 200))[0] - 200) < 12
+    assert books.cover(folder, 0, 100).size == (68, 100) and books.probe(folder)["pages"] == 3
+
+
 def test_pdf(tmp_path):
     path = tmp_path / "本.pdf"
     Image.new("RGB", (200, 300), "white").save(path, save_all=True, append_images=[Image.new("RGB", (300, 200), "red")])

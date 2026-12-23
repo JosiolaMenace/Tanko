@@ -30,6 +30,10 @@ jobs:
           PYTHONPATH: .
       - run: powershell -ExecutionPolicy Bypass -File Windows\packaging\build.ps1
       - run: python Windows/packaging/try_app.py Windows/dist/Tanko/Tanko.exe pictures
+      - name: Read text for real
+        run: |
+          python Windows/packaging/check_text.py --engine
+          python Windows/packaging/check_text.py Windows/dist/Tanko/Tanko.exe
       - run: |
           python Docs/make_demo.py demo
           python Docs/take_pictures.py demo pictures
@@ -64,3 +68,18 @@ jobs:
           python -m venv Uyomi/.venv
           Uyomi/.venv/Scripts/python -m pip install -e Uyomi
       - run: python Windows/packaging/check_uyomi.py Uyomi
+  windows-11-text:   # the only machine of GitHub's that may have the Snipping Tool, whose recognition reads vertical Japanese
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - shell: pwsh
+        run: |
+          python -c "import platform; print(platform.machine(), platform.version())"
+          Get-AppxPackage Microsoft.ScreenSketch | Format-List Version, Architecture, InstallLocation
+          python -m pip install pillow (Get-Content Windows/requirements.txt | Where-Object { $_ -match "^(winrt|oneocr)" } | ForEach-Object { $_.Split(";")[0] })
+          python Windows/packaging/check_text.py --engine

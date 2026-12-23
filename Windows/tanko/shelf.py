@@ -686,6 +686,9 @@ class Shelf(QWidget):
             for folder in self.library.saved["folders"]:
                 remove.addAction(folder.replace("&", "&&"), lambda f=folder: self.library.remove_folder(f))
         menu.addSeparator()
+        menu.addAction("Duplicates…", self.window_.duplicates)
+        menu.addAction("Reading Statistics…", self.window_.statistics)
+        menu.addSeparator()
         menu.addAction("Settings…", self.window_.settings)
         menu.addAction("About Tankō", self.window_.about)
         menu.exec(self.more.mapToGlobal(QPoint(-120, self.more.height() + 4)))

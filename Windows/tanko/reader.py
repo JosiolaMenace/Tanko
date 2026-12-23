@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QInputDialog, QLabel, QM
 
 from . import books, theme
 from .library import now, run
+from .selection import PageText
 from .shelf import Flow, column, reveal, text, to_qimage
 from .theme import INK, PAPER, RED, Clickable, IconButton, InkButton, Painter, faded, font
 from .words import WordLookup
@@ -75,6 +76,7 @@ class Canvas(QWidget):
         self.scaled, self.pressed, self.dragged = {}, None, False
         self.swipe, self.swipe_time, self.swipe_turned, self.swipe_scrolled, self.pan_time = 0.0, 0.0, False, False, 0.0
         self.wheel_time = 0.0
+        self.left_at = {}   # page -> where it was when the reader turned to the next one
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setAccessibleName("Pages")
@@ -124,27 +126,52 @@ class Canvas(QWidget):
                     self.reader.scrolled(page, self.at.y() + self.height() >= self.size_[1] - 2)
         self.show_pages()
 
-    def start(self):
-        """Shows the current page from where the eye starts: top right for right-to-left books."""
+    def start(self, returning=False):
+        """Shows the current page from where the eye starts: top right for right-to-left books.
+        Turning back instead lands where the page was left, at today's zoom."""
         self.arrange()
         r = self.reader
         if r.strip:
             self.move_to((self.size_[0] - self.width()) / 2, self.frames[r.page].top() if r.page in self.frames else 0)
+        elif returning and (spot := next((self.left_at[p] for p in r.current if p in self.left_at), None)) and spot[0] in self.frames:
+            self.show_spot(spot, self.centre)
         else:
             self.move_to(self.size_[0] if r.prefs["rtl"] else 0, 0)
 
+    @property
+    def centre(self):
+        return QPointF(self.width() / 2, self.height() / 2)
+
+    def remember(self):
+        """Called before turning to the next page."""
+        spot = self.spot(self.centre)
+        if spot:
+            self.left_at.update(dict.fromkeys(self.reader.current, spot))
+
+    def spot(self, point):
+        """The page nearest to a point, and where on it that is, as fractions of what is shown."""
+        q = self.at + point
+
+        def distance(f):
+            return max(f.left() - q.x(), 0, q.x() - f.right()) + max(f.top() - q.y(), 0, q.y() - f.bottom())
+        page = min(self.frames, default=None, key=lambda p: distance(self.frames[p]))
+        if page is None:
+            return None
+        f = self.frames[page]
+        return page, (q.x() - f.left()) / f.width(), (q.y() - f.top()) / f.height()
+
+    def show_spot(self, spot, point):
+        f = self.frames[spot[0]]
+        self.move_to(f.left() + spot[1] * f.width() - point.x(), f.top() + spot[2] * f.height() - point.y())
+
     def keep(self, point=None):
         """Lays out again while keeping what is under `point` in place."""
-        point = point or QPointF(self.width() / 2, self.height() / 2)
-        target = self.at + point
-        near = min(self.frames, default=None, key=lambda p: abs(self.frames[p].center().x() - target.x()) + abs(self.frames[p].center().y() - target.y()))
-        old = self.frames.get(near)
+        point = point or self.centre
+        spot = self.spot(point)
         self.reader.words.close()
         self.arrange()
-        new = self.frames.get(near)
-        if old and new:
-            self.move_to(new.left() + (target.x() - old.left()) / old.width() * new.width() - point.x(),
-                         new.top() + (target.y() - old.top()) / old.height() * new.height() - point.y())
+        if spot and spot[0] in self.frames:
+            self.show_spot(spot, point)
         else:
             self.move_to(self.at.x(), self.at.y())
 
@@ -173,6 +200,7 @@ class Canvas(QWidget):
             r.loader.want(want)
             self.scaled = {k: v for k, v in self.scaled.items() if k in shown}
             r.words.want(shown + [p for p in range(max(shown, default=0) + 1, max(shown, default=0) + 5) if p < len(r.sizes)])
+            r.text.want(shown + [p for p in range(max(shown, default=0) + 1, max(shown, default=0) + 3) if p < len(r.sizes)])
         self.update()
 
     # ------------------------------------------------------------ drawing
@@ -216,7 +244,7 @@ class Canvas(QWidget):
                 if page in r.loader.failed:
                     p.setPen(QColor(150, 150, 150))
                     p.drawText(place, Qt.AlignmentFlag.AlignCenter, f"Page {page + 1} couldn’t be read")
-        for mark in r.words.marks():
+        for mark in r.words.marks() + r.text.marks():
             p.fillRect(mark, faded(RED, .28))
 
     def place(self, point):
@@ -300,6 +328,8 @@ class Canvas(QWidget):
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
+            if self.reader.text.press(event.position()):
+                return
             self.pressed, self.dragged, self.grabbed = event.position(), False, QPointF(self.at)
         elif event.button() == Qt.MouseButton.BackButton:
             self.reader.window_.close_book()
@@ -311,6 +341,12 @@ class Canvas(QWidget):
                 self.dragged = True
                 self.move_to(self.grabbed.x() - move.x(), self.grabbed.y() - move.y())
             return
+        text_ = self.reader.text
+        if event.buttons() & Qt.MouseButton.LeftButton and text_.anchor:
+            text_.drag(event.position())
+            return
+        if text_.on:
+            self.setCursor(Qt.CursorShape.IBeamCursor if text_.at(event.position()) else Qt.CursorShape.ArrowCursor)
         self.pointer(event.position())
 
     def pointer(self, point):
@@ -344,13 +380,18 @@ class Canvas(QWidget):
             r.turn(1 if (x > .5) != r.prefs["rtl"] else -1)
 
     def mouseDoubleClickEvent(self, event):
-        self.mousePressEvent(event)   # two quick clicks are two page turns
+        if event.button() != Qt.MouseButton.LeftButton or not self.reader.text.choose_block(event.position()):
+            self.mousePressEvent(event)   # two quick clicks are two page turns
 
     def contextMenuEvent(self, event):
         r, menu = self.reader, QMenu(self)
         found = self.place(event.pos())
+        if r.text.chosen:
+            menu.addAction("Copy Selected Text", r.text.copy_selected)
         if found:
             menu.addAction(f"Copy Page {found[0] + 1}", lambda: r.copy([found[0]]))
+            if r.text.supported:
+                menu.addAction(f"Copy Text on Page {found[0] + 1}", lambda: r.text.copy_pages([found[0]]))
         if not r.strip and len(r.current) == 2:
             menu.addAction("Copy Both Pages", r.copy)
         menu.addSeparator()
@@ -494,7 +535,8 @@ SHORTCUTS = [[("← →", "Turn page, as the book reads"), ("Space / Shift+Space
               ("Click centre", "Show or hide controls"), ("T", "All pages"), ("G", "Go to page"), ("B", "Bookmark"), ("N  P", "Next / previous volume"),
               ("Esc", "Leave full screen, then book")],
              [("F  F11", "Full screen, OCR-friendly"), ("D", "One or two pages"), ("V", "Long strip"), ("R", "Reading direction"), ("W", "Fit width"),
-              ("C", "Crop margins"), ("S", "Shift page pairing"), ("+  −  Z", "Zoom in, out, reset"), ("Ctrl+C", "Copy the page as an image")]]
+              ("C", "Crop margins"), ("S", "Shift page pairing"), ("+  −  Z", "Zoom in, out, reset"), ("L", "Select text on the page"),
+              ("Ctrl+C", "Copy the page as an image, or the selected text"), ("Ctrl+Shift+C", "Copy all the text")]]
 
 
 class Reader(QWidget):
@@ -508,7 +550,7 @@ class Reader(QWidget):
         self.closed, self.pinned, self.panel, self.failed_ = False, False, None, False
         self.thumbs = QThreadPool()
         self.thumbs.setMaxThreadCount(3)
-        self.words = WordLookup(self)
+        self.words, self.text = WordLookup(self), PageText(self)
         self.canvas = Canvas(self)
         self._build()
         self.hiding = QTimer(self, singleShot=True, interval=500)
@@ -537,7 +579,7 @@ class Reader(QWidget):
             ("strip", "strip", "Long strip (V)", lambda: self.set_mode("strip")), ("rtl", None, "", self.toggle_direction),
             ("fit_width", "width", "Fit width (W)", self.toggle_fit), ("crop", "crop", "Crop margins (C)", self.toggle_crop),
             ("pages", "grid", "All pages (T)", self.show_pages), ("bookmark", "bookmark", "Bookmark (B)", self.toggle_bookmark),
-            ("words", "words", "Look up words under the pointer (U)", self.toggle_words), ("help", "help", "Shortcuts (H)", self.show_help),
+            ("text", "text", "Select text on the page (L)", self.toggle_text), ("words", "words", "Look up words under the pointer (U)", self.toggle_words), ("help", "help", "Shortcuts (H)", self.show_help),
             ("full", "full", "Full screen (F)", self.window_.toggle_full_screen)]:
             if key == "rtl":
                 button = InkButton("Right to left", action, "Reading direction (R)", outlined=True, on_ink=True)
@@ -589,6 +631,8 @@ class Reader(QWidget):
         for key in ("rtl", "fit_width", "crop"):
             b[key].setVisible(not self.strip)
         b["bookmark"].set(self.bookmarked)
+        b["text"].setVisible(self.text.supported)
+        b["text"].set(self.text.on)
         b["words"].setVisible(self.words.offered)
         b["words"].set(self.words.active)
         b["full"].set(icon="window" if self.window_.isFullScreen() else "full")
@@ -604,12 +648,12 @@ class Reader(QWidget):
         self.slider.update()
         self.top.update()
 
-    def say(self, message):
+    def say(self, message, time_=1100):
         self.toast_text.setText(message)
         self.centre(self.toast)
         self.toast.show()
         self.toast.raise_()
-        self.toasting.start()
+        self.toasting.start(time_)
 
     def pointer_near_edge(self, near):
         """Controls appear only near the top or bottom edge, so they never cover art you're capturing."""
@@ -662,6 +706,7 @@ class Reader(QWidget):
         state = self.library.state(self.book)
         self.page = 0 if state.get("finished") else min(state.get("page", 0), len(self.sizes) - 1)
         self.library.update(self.book, count=len(self.sizes), opened=now(), finished=None, hidden=None, page=self.page)
+        self.turned = time.monotonic()
         self.pair()
         self.canvas.start()
         self.refresh()
@@ -676,6 +721,7 @@ class Reader(QWidget):
     def close_book(self):
         self.closed = True
         self.words.end()
+        self.text.end()
         self.hiding.stop()
         self.toasting.stop()
         self.thumbs.clear()
@@ -708,11 +754,20 @@ class Reader(QWidget):
             else:
                 self.end.hide()
             return
+        if delta > 0:
+            self._log(1 if self.strip else len(self.current))
         target = (self.page if self.strip else self.spread) + delta
         if target >= (len(self.sizes) if self.strip else len(self.spreads)):
             self.past_end()
         elif target >= 0:
-            self.go(target if self.strip else self.spreads[target][0])
+            if delta > 0:
+                self.canvas.remember()
+            self.go(target if self.strip else self.spreads[target][0], returning=delta < 0)
+
+    def _log(self, pages):
+        """Time counts up to three minutes a page: beyond that, the reader has left."""
+        self.library.log(pages, min(time.monotonic() - self.turned, 180))
+        self.turned = time.monotonic()
 
     def past_end(self):
         self.library.update(self.book, finished=True)
@@ -734,19 +789,22 @@ class Reader(QWidget):
         self.end.raise_()
         self.centre(self.end)
 
-    def go(self, page):
+    def go(self, page, returning=False):
         if not self.sizes:
             return
         self.end.hide()
         self.words.close()
+        self.text.clear()
         page = min(max(page, 0), len(self.sizes) - 1)
         self.page = page if self.strip else next((s[0] for s in self.spreads if page in s), page)
         self._record()
-        self.canvas.start()
+        self.canvas.start(returning)
         self.refresh()
 
     def scrolled(self, page, at_end):
         if page != self.page:
+            if page > self.page:
+                self._log(min(page - self.page, 3))
             self.page = page
             self._record()
             self.refresh()
@@ -828,6 +886,10 @@ class Reader(QWidget):
             self.words.toggle()
             self.refresh()
             self.say("Rest the pointer on a word" if self.words.active else "Word lookup off")
+
+    def toggle_text(self):
+        self.text.toggle()
+        self.refresh()
 
     def copy(self, pages=None):
         """The pages as one image, at full size: handy for tools that read text from the clipboard."""
@@ -930,6 +992,8 @@ class Reader(QWidget):
             self.close_panel()
         elif self.words.shown:
             self.words.close()
+        elif self.text.clear():
+            pass
         elif self.end.isVisible():
             self.end.hide()
         elif self.window_.isFullScreen():
@@ -947,7 +1011,10 @@ class Reader(QWidget):
         if not self.sizes or mods & Qt.KeyboardModifier.AltModifier:
             return event.ignore()
         if ctrl:
-            action = {KEY.Key_C: self.copy, KEY.Key_Plus: lambda: self.set_zoom(self.zoom * 1.25), KEY.Key_Equal: lambda: self.set_zoom(self.zoom * 1.25),
+            text_ = self.text
+            copy = (lambda: text_.copy_pages([self.page] if self.strip else self.current)) if mods & Qt.KeyboardModifier.ShiftModifier else (
+                text_.copy_selected if text_.chosen else self.copy)
+            action = {KEY.Key_C: copy, KEY.Key_Plus: lambda: self.set_zoom(self.zoom * 1.25), KEY.Key_Equal: lambda: self.set_zoom(self.zoom * 1.25),
                       KEY.Key_Minus: lambda: self.set_zoom(self.zoom / 1.25), KEY.Key_0: lambda: self.set_zoom(1.0)}.get(key)
             return action() if action else event.ignore()
         if self.panel and self.panel.name_ == "pages" and key not in (KEY.Key_T, KEY.Key_B):
@@ -962,7 +1029,7 @@ class Reader(QWidget):
             KEY.Key_D: lambda: self.set_mode("single" if self.prefs["mode"] == "double" else "double"), KEY.Key_V: lambda: self.set_mode("double" if self.strip else "strip"),
             KEY.Key_R: self.toggle_direction, KEY.Key_W: self.toggle_fit, KEY.Key_S: self.shift_pairing, KEY.Key_N: lambda: self.neighbour(1),
             KEY.Key_P: lambda: self.neighbour(-1), KEY.Key_H: self.show_help, KEY.Key_Question: self.show_help, KEY.Key_T: self.show_pages, KEY.Key_G: self.ask_page,
-            KEY.Key_B: self.toggle_bookmark, KEY.Key_C: self.toggle_crop, KEY.Key_U: self.toggle_words, KEY.Key_A: self.words.add,
+            KEY.Key_B: self.toggle_bookmark, KEY.Key_C: self.toggle_crop, KEY.Key_U: self.toggle_words, KEY.Key_L: self.toggle_text, KEY.Key_A: self.words.add,
             KEY.Key_Plus: lambda: self.set_zoom(self.zoom * 1.25), KEY.Key_Equal: lambda: self.set_zoom(self.zoom * 1.25),
             KEY.Key_Minus: lambda: self.set_zoom(self.zoom / 1.25), KEY.Key_Z: lambda: self.set_zoom(1.0), KEY.Key_0: lambda: self.set_zoom(1.0)}.get(key)
         return action() if action else event.ignore()

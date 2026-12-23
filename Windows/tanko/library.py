@@ -9,7 +9,7 @@ import time
 import traceback
 from pathlib import Path
 
-from PySide6.QtCore import QLocale, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtCore import QFile, QLocale, QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 
 from . import books, metadata, names, works
 
@@ -83,7 +83,7 @@ class Library(QObject):
     def __init__(self):
         super().__init__()
         self.file = home() / "library.json"
-        self.saved = {"folders": [], "files": [], "states": {}, "prefs": {}, "corrections": {}, "favourites": [], "added": {}, "settings": {}}
+        self.saved = {"folders": [], "files": [], "states": {}, "prefs": {}, "corrections": {}, "favourites": [], "added": {}, "log": {}, "settings": {}}
         if self.file.exists():
             try:
                 self.saved.update(json.loads(self.file.read_text(encoding="utf-8")))
@@ -219,6 +219,24 @@ class Library(QObject):
                 state.pop("page", None)
                 state.pop("opened", None)
         self.touch()
+
+    # ------------------------------------------------------------ reading log: pages and seconds for each day
+    def log(self, pages, seconds):
+        day = self.saved["log"].setdefault(datetime.date.today().isoformat(), [0, 0])
+        day[0] += pages
+        day[1] = round(day[1] + seconds, 1)
+        self.touch(quiet=True)
+
+    def pages_on(self, days_ago):
+        return self.saved["log"].get((datetime.date.today() - datetime.timedelta(days=days_ago)).isoformat(), [0, 0])[0]
+
+    @property
+    def streak(self):
+        """Days in a row. Today counts once something was read; until then yesterday keeps it alive."""
+        day, count = 0 if self.pages_on(0) else 1, 0
+        while self.pages_on(day):
+            day, count = day + 1, count + 1
+        return count
 
     # ------------------------------------------------------------ works
     def _volumes(self, edition):
@@ -371,6 +389,27 @@ class Library(QObject):
             self.saved[part] = {moved(p): v for p, v in self.saved[part].items()}
         self.touch()
         self.rescan()
+
+    # ------------------------------------------------------------ duplicates
+    @property
+    def duplicates(self):
+        """Same volume, same edition, more than one file: (work, label, books)."""
+        found = [(work, self.label(copies[0]) + (f" · {edition.name}" if edition.name else ""), copies)
+                 for work in self.catalog.works for edition in work.editions for copies in self._volumes(edition) if len(copies) > 1]
+        return sorted(found, key=lambda f: names.natural(f"{f[0].title} {f[1]}"))
+
+    def move_to_bin(self, book):
+        """Only ever removes a spare: another copy must be on the disk at this very moment. Returns what went wrong."""
+        copies = next((c for _, _, c in self.duplicates if book in c), [])
+        if not any(os.path.exists(b.id) for b in copies if b != book):
+            return "The other copy is gone, so this is now the only one. It was left in place."
+        moved = QFile.moveToTrash(book.id)
+        if not (moved[0] if isinstance(moved, tuple) else moved):
+            return "It may be open in another app, or on a drive without a Recycle Bin. It was left in place."
+        self.saved["files"] = [f for f in self.saved["files"] if f != book.id]
+        self.touch()
+        self.rescan()
+        return ""
 
     # ------------------------------------------------------------ scanning
     def _options(self):

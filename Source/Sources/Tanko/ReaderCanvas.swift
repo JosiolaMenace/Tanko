@@ -103,12 +103,15 @@ final class ReaderCanvas: NSScrollView {
         if first { showCurrentPage() } else { relayout(keeping: nil) }
     }
 
-    func showCurrentPage() {
+    /// `returning`: turning back lands where the page was left, at today's zoom.
+    func showCurrentPage(returning: Bool = false) {
         guard lastSize != .zero else { return }
         model.words.close()
         computeFrames()
         if model.isStrip {
             scroll(to: CGPoint(x: (doc.frame.width - bounds.width) / 2, y: frames[model.page]?.minY ?? 0))
+        } else if returning, let left = model.currentPages.compactMap({ leftAt[$0] }).first, frames[left.page] != nil {
+            show(left, at: centre)
         } else {
             // Start where the eye starts: top right for right-to-left books.
             scroll(to: CGPoint(x: model.prefs.rightToLeft ? doc.frame.width : 0, y: 0))
@@ -121,21 +124,36 @@ final class ReaderCanvas: NSScrollView {
     /// Re-lays out while keeping the content under `point` (viewport coordinates, default centre) in place.
     private func relayout(keeping point: CGPoint?) {
         model.words.close()
-        let old = frames
-        let anchor = point ?? CGPoint(x: bounds.width / 2, y: bounds.height / 2)
-        let origin = contentView.bounds.origin
-        let target = CGPoint(x: origin.x + anchor.x, y: origin.y + anchor.y)
+        let spot = spot(under: point ?? centre)
+        computeFrames()
+        if let spot { show(spot, at: point ?? centre) }
+        updatePages()
+    }
+
+    /// A point of a page, as fractions of what is shown of it.
+    private struct Spot { let page: Int, x: CGFloat, y: CGFloat }
+    /// Where each page was when the reader turned to the next one.
+    private var leftAt: [Int: Spot] = [:]
+    private var centre: CGPoint { CGPoint(x: bounds.width / 2, y: bounds.height / 2) }
+
+    /// Called before turning to the next page.
+    func rememberSpot() {
+        guard let spot = spot(under: centre) else { return }
+        for page in model.currentPages { leftAt[page] = spot }
+    }
+
+    private func spot(under point: CGPoint) -> Spot? {
+        let target = CGPoint(x: contentView.bounds.minX + point.x, y: contentView.bounds.minY + point.y)
         func distance(_ r: CGRect) -> CGFloat {
             hypot(max(r.minX - target.x, 0, target.x - r.maxX), max(r.minY - target.y, 0, target.y - r.maxY))
         }
-        let nearest = old.min { distance($0.value) < distance($1.value) }
-        computeFrames()
-        if let nearest, let new = frames[nearest.key], nearest.value.width > 0, nearest.value.height > 0 {
-            let fx = (target.x - nearest.value.minX) / nearest.value.width
-            let fy = (target.y - nearest.value.minY) / nearest.value.height
-            scroll(to: CGPoint(x: new.minX + fx * new.width - anchor.x, y: new.minY + fy * new.height - anchor.y))
-        }
-        updatePages()
+        guard let (page, frame) = frames.min(by: { distance($0.value) < distance($1.value) }), frame.width > 0, frame.height > 0 else { return nil }
+        return Spot(page: page, x: (target.x - frame.minX) / frame.width, y: (target.y - frame.minY) / frame.height)
+    }
+
+    private func show(_ spot: Spot, at point: CGPoint) {
+        guard let frame = frames[spot.page] else { return }
+        scroll(to: CGPoint(x: frame.minX + spot.x * frame.width - point.x, y: frame.minY + spot.y * frame.height - point.y))
     }
 
     private func computeFrames() {

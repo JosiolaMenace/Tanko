@@ -192,7 +192,8 @@ final class ReaderModel: ObservableObject {
             showEnd = true
             markFinished()
         } else if target >= 0 {
-            go(to: isStrip ? target : spreads[target][0])
+            if delta > 0 { canvas?.rememberSpot() }
+            go(to: isStrip ? target : spreads[target][0], returning: delta < 0)
         }
     }
 
@@ -201,14 +202,14 @@ final class ReaderModel: ObservableObject {
         markFinished()
     }
 
-    func go(to target: Int) {
+    func go(to target: Int, returning: Bool = false) {
         guard pageCount > 0 else { return }
         showEnd = false
         words.close()
         let target = min(max(target, 0), pageCount - 1)
         page = isStrip ? target : (spreads.first { $0.contains(target) }?.first ?? target)
         recordProgress()
-        canvas?.showCurrentPage()
+        canvas?.showCurrentPage(returning: returning)
         NSCursor.setHiddenUntilMouseMoves(true)
     }
 

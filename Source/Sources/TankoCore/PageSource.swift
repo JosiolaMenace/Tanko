@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public enum Formats {
     public static let images: Set<String> = [
-        "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "jxl",
+        "jpg", "jpeg", "png", "webp", "gif", "bmp", "tif", "tiff", "avif", "heic", "heif", "jxl",
     ]
     public static let archives: Set<String> = ["cbz", "zip", "cbr", "rar", "cb7", "7z", "cbt", "tar", "epub"]
 

@@ -1,6 +1,9 @@
 """Drives the real window: library, reader, saving. Runs without a screen with QT_QPA_PLATFORM=offscreen."""
+import datetime
 import json
 import os
+import shutil
+import sys
 import time
 import zipfile
 from io import BytesIO
@@ -12,8 +15,9 @@ from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog
 
+from tanko import library as library_module
 from tanko import theme
-from tanko.app import EditDialog, SettingsDialog, Window
+from tanko.app import DuplicatesDialog, EditDialog, SettingsDialog, StatisticsDialog, Window
 from tanko.library import Library
 
 Key = Qt.Key
@@ -174,6 +178,28 @@ def test_a_wide_view_scrolls_before_it_turns(window):
     assert reader.spread == 1 and reader.canvas.at.y() == 0
 
 
+def test_turning_back_lands_where_the_page_was_left(window):
+    reader = read(window, "Paper Harbour")
+    canvas = reader.canvas
+    press(window, Key.Key_Left, Key.Key_Plus, Key.Key_Plus, Key.Key_Plus)
+    assert reader.spread == 1 and canvas.at.y() > 0
+    canvas.move_to(120, 260)
+    left, spot = QPointF(canvas.at), canvas.spot(canvas.centre)
+    press(window, Key.Key_Left)
+    assert reader.spread == 2 and canvas.at.y() == 0            # the next page starts at its beginning
+    press(window, Key.Key_Right)
+    assert reader.spread == 1 and (canvas.at - left).manhattanLength() < 1
+    press(window, Key.Key_Left, Key.Key_Plus)                   # another zoom: same place on the page, zoom kept
+    zoom = reader.zoom
+    press(window, Key.Key_Right)
+    page, x, y = canvas.spot(canvas.centre)
+    assert reader.zoom == zoom and page == spot[0] and abs(x - spot[1]) < .01 and abs(y - spot[2]) < .01
+    press(window, Key.Key_Left, Key.Key_Z, Key.Key_Right)
+    assert reader.zoom == 1 and reader.spread == 1
+    reader.go(1)
+    assert canvas.at.y() == 0
+
+
 def test_clicks(window):
     reader = read(window, "Paper Harbour")
     reader.show_controls(False)
@@ -285,6 +311,53 @@ def test_the_latest_correction_wins(window, monkeypatch):
     library.edit(work(window, "Lampions"), "Lanternes", [])
     pause(500)
     assert work(window, "Lanternes") and len(library.books) == 6
+
+
+def test_duplicates(window, tmp_path, monkeypatch):
+    library, first = window.library, tmp_path / "Books" / "Aya Mori" / "Lanterns v01 (Aya Mori).cbz"
+    assert not library.duplicates
+    spare = tmp_path / "Books" / "Copies" / "Lanterns" / "Lanterns v01 (Aya Mori).cbz"
+    spare.parent.mkdir(parents=True)
+    shutil.copy(first, spare)
+    library.rescan()
+    wait(lambda: library.duplicates)
+    pause(100)
+    (found, label, copies), = library.duplicates
+    assert found.title == "Lanterns" and label.startswith("Volume 1") and {b.id for b in copies} == {str(first), str(spare)}
+    dialog = DuplicatesDialog(window)
+    dialog.show()
+    pause(300)
+    dialog.grab()
+    if sys.platform != "win32":   # on Windows, the real Recycle Bin
+        monkeypatch.setattr(library_module.QFile, "moveToTrash", lambda path: (os.remove(path) is None, ""))
+    assert library.move_to_bin(next(b for b in copies if b.id == str(spare))) == ""
+    assert not spare.exists() and first.exists()
+    wait(lambda: not library.duplicates)
+    dialog.reject()
+    shutil.copy(first, spare)
+    library.rescan()
+    wait(lambda: library.duplicates)
+    last = next(b for b in library.duplicates[0][2] if b.id == str(spare))
+    first.unlink()                # the other copy vanished meanwhile: this one is never touched
+    assert "only one" in library.move_to_bin(last) and spare.exists()
+
+
+def test_statistics(window):
+    library, today = window.library, datetime.date.today()
+    reader = read(window, "Paper Harbour")
+    press(window, Key.Key_Left, Key.Key_Left, Key.Key_Right)
+    assert library.pages_on(0) == 3 and library.saved["log"][today.isoformat()][1] < 60   # pages 1, then 2 and 3; going back isn't reading
+    assert reader.current == [1, 2] and library.streak == 1
+    press(window, Key.Key_Escape)
+    for days, pages in ((1, 20), (2, 5), (4, 9)):
+        library.saved["log"][(today - datetime.timedelta(days=days)).isoformat()] = [pages, 600]
+    assert library.streak == 3
+    del library.saved["log"][today.isoformat()]
+    assert library.streak == 2     # today isn't lost yet
+    dialog = StatisticsDialog(window)
+    dialog.show()
+    dialog.grab()
+    dialog.reject()
 
 
 def test_word_lookup_is_only_in_settings(window, tmp_path):
