@@ -14,6 +14,7 @@ enum Backdrop: String, CaseIterable {
 }
 
 struct ReaderView: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     @ObservedObject var model: ReaderModel
     @ObservedObject var library: LibraryStore
     @ObservedObject var window: MainWindow
@@ -64,14 +65,15 @@ struct ReaderView: View {
 
     private var controls: some View {
         VStack(spacing: 0) {
-            topBar
+            topBar.offset(y: model.controlsVisible || still ? 0 : -44)
             Spacer()
-            bottomBar
+            bottomBar.offset(y: model.controlsVisible || still ? 0 : 44)
         }
         .tint(Theme.red)
         .opacity(model.controlsVisible ? 1 : 0)
         .allowsHitTesting(model.controlsVisible)
-        .animation(.easeOut(duration: 0.12), value: model.controlsVisible)
+        // They glide in from their edge, and leave a little more slowly.
+        .animation(model.controlsVisible ? .easeOut(duration: 0.24) : .easeInOut(duration: 0.32), value: model.controlsVisible)
     }
 
     private var topBar: some View {

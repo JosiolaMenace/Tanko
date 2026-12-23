@@ -11,6 +11,7 @@ from .library import now, run
 from .selection import PageText
 from .shelf import Flow, column, reveal, text, to_qimage
 from .theme import INK, PAPER, RED, Clickable, IconButton, InkButton, Painter, faded, font
+from .touchpad import touchpad
 from .words import WordLookup
 
 BACKDROPS = {"Black": "#000000", "Ink": "#17161A", "Grey": "#6E6C68", "Paper": "#FBF6EA"}
@@ -79,13 +80,12 @@ def calm():
 
 
 class TurnHint:
-    """A tab that comes out of the edge the next page will come from, and fills with red until the swipe turns the page."""
+    """A tab that comes out of the edge the next page will come from, and fills with red. Once it is full, letting go
+    turns the page."""
     DEPTH, LENGTH = 46, 128
 
     def __init__(self, canvas):
         self.canvas, self.progress, self.side, self.opacity = canvas, 0.0, "right", 1.0
-        self.resting = QTimer(canvas, singleShot=True, interval=180)   # a touchpad doesn't say when the fingers leave it
-        self.resting.timeout.connect(self.hide)
         self.leaving = QVariantAnimation(canvas, startValue=1.0, endValue=0.0, duration=180)
         self.leaving.valueChanged.connect(self._fade)
         self.leaving.finished.connect(self._gone)
@@ -93,11 +93,9 @@ class TurnHint:
     def show(self, progress, side):
         self.leaving.stop()
         self.progress, self.side, self.opacity = min(progress, 1), side, 1.0
-        self.resting.start()
         self.canvas.update()
 
     def hide(self):
-        self.resting.stop()
         if self.progress and self.leaving.state() != QVariantAnimation.State.Running:
             self.leaving.start()
 
@@ -144,13 +142,18 @@ class Canvas(QWidget):
         super().__init__(reader)
         self.reader, self.frames, self.parts, self.size_, self.at = reader, {}, {}, (1, 1), QPointF()
         self.scaled, self.pressed, self.dragged = {}, None, False
-        self.swipe, self.swipe_time, self.swipe_turned, self.swipe_scrolled, self.pan_time = 0.0, 0.0, False, False, 0.0
+        self.swipe, self.swipe_time, self.swipe_turned, self.swipe_scrolled, self.pan_time = QPointF(), 0.0, False, False, 0.0
         self.wheel_time = 0.0
         self.hint, self.before, self.moved, self.turn_time, self.vertical = TurnHint(self), None, 1.0, 0.0, False
         self.turning = QVariantAnimation(self, startValue=0.0, endValue=1.0)
         self.turning.setEasingCurve(QEasingCurve.Type.OutCubic)
         self.turning.valueChanged.connect(self._turning)
         self.turning.finished.connect(self._turned)
+        self.touchpad = touchpad()
+        self.touchpad.landed.connect(self._landed)
+        self.touchpad.lifted.connect(self.release)
+        self.still = QTimer(self, singleShot=True)   # when nothing says that the fingers lift: the movement has stopped
+        self.still.timeout.connect(lambda: self.still.start(500) if self.touchpad.holding else self.release())
         self.left_at = {}   # page -> where it was when the reader turned to the next one
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -306,6 +309,7 @@ class Canvas(QWidget):
         """Called just before another page is shown: the one on screen gives way to it."""
         t, self.turn_time, before = time.monotonic(), time.monotonic(), self.turn_time
         self.turning.stop()
+        self.swipe = QPointF()
         self.before, style = None, self.reader.library["turn"]
         if style == "none" or t - before < .2 or not self.isVisible():   # leafing fast: straight to the page
             return
@@ -406,10 +410,13 @@ class Canvas(QWidget):
             r.set_zoom(r.zoom * 1.0015 ** angle.y(), event.position())
             return
         dx, dy = angle.x(), angle.y()
+        if event.phase() == Qt.ScrollPhase.ScrollEnd:
+            return self.release()
         if not dx and not dy:
             return
         # A mouse wheel moves by whole notches; a touchpad by many small amounts.
-        notch = event.phase() == Qt.ScrollPhase.NoScrollPhase and not (dx % 120 or dy % 120) and t - self.swipe_time > .18
+        notch = event.phase() == Qt.ScrollPhase.NoScrollPhase and not (dx % 120 or dy % 120) and t - self.swipe_time > .18 \
+            and not self.touchpad.holding
         if notch:
             if self.can_move(dx, dy):
                 self.move_to(self.at.x() - dx * .8, self.at.y() - dy * .8)
@@ -418,31 +425,51 @@ class Canvas(QWidget):
                 self.wheel_time = t
                 self._turn(dx, dy)
             return
-        if t - self.swipe_time > .18 or event.phase() == Qt.ScrollPhase.ScrollBegin:   # a new gesture
+        if (t - self.swipe_time > .18 and not self.swipe) or event.phase() == Qt.ScrollPhase.ScrollBegin:   # a new gesture
             # A swipe right after moving around the page still belongs to that movement.
             self.swipe, self.swipe_turned, self.swipe_scrolled = QPointF(), False, t - self.pan_time < .35
         self.swipe_time = t
         if self.swipe_turned:
             return
-        if self.swipe_scrolled or self.can_move(dx, dy):
-            self.swipe_scrolled = True
+        if self.swipe_scrolled or (self.can_move(dx, dy) and not self._takes_back(dx, dy)):
+            self.swipe_scrolled, self.swipe = True, QPointF()
+            self.still.stop()
+            self.hint.hide()
             if self.can_move(dx, dy):
                 self.pan_time = t
             move = pixel if not pixel.isNull() else angle
             self.move_to(self.at.x() - move.x(), self.at.y() - move.y())
-            if r.strip and dy < 0 and not self.can_move(0, dy):
-                self.swipe = QPointF()
             return
         self.swipe += QPointF(dx, dy)
         far = max(abs(self.swipe.x()), abs(self.swipe.y()))
-        if far > SWIPE:
-            self.swipe_turned = True   # one swipe, one page
-            self.hint.hide()
-            self._turn(self.swipe.x(), self.swipe.y())
-        elif not r.strip:
+        if far > SWIPE * 1.15:   # however long the swipe, moving back a little is enough to change one's mind
+            self.swipe *= SWIPE * 1.15 / far
+        if not r.strip:
             delta, vertical = self._direction(self.swipe.x(), self.swipe.y())
-            if r.can_turn(delta):
-                self.hint.show(far / SWIPE, self.side(delta, vertical))
+            self.hint.show(far / SWIPE if r.can_turn(delta) else 0, self.side(delta, vertical))
+        if event.phase() == Qt.ScrollPhase.NoScrollPhase:
+            self.still.start(500 if self.touchpad.holding else 120)
+
+    def _landed(self):
+        self.swipe, self.swipe_time = QPointF(), 0.0   # a new gesture, even while the last one still runs on
+
+    def release(self):
+        """The fingers lift: only now does the page turn, once, and what the swipe still carries is ignored."""
+        self.still.stop()
+        if self.swipe_turned or self.swipe_scrolled or not self.swipe:
+            return
+        swipe, self.swipe, self.swipe_turned = self.swipe, QPointF(), True
+        self.swipe_time = time.monotonic()
+        self.hint.hide()
+        if max(abs(swipe.x()), abs(swipe.y())) >= SWIPE:
+            self._turn(swipe.x(), swipe.y())
+
+    def _takes_back(self, dx, dy):
+        """Whether the fingers go back on the swipe under way."""
+        if not self.swipe:
+            return False
+        x, y = self.swipe.x(), self.swipe.y()
+        return abs(dy) >= abs(dx) and dy * y < 0 if abs(y) >= abs(x) else abs(dx) > abs(dy) and dx * x < 0
 
     def _turn(self, dx, dy):
         r = self.reader
@@ -486,10 +513,10 @@ class Canvas(QWidget):
     def pointer(self, point):
         r = self.reader
         # While words can be looked up, the bars come only at the very edge: text near it stays readable.
-        tight = 30 if r.words.active and not r.top.isVisible() else 0
+        tight = 30 if r.words.active and not r.controls else 0
         near = point.y() < (tight or 70) or point.y() > self.height() - (tight or 80)
         r.pointer_near_edge(near)
-        if near and r.top.isVisible() and not r.words.shown:
+        if near and r.controls and not r.words.shown:
             r.words.left()
         else:
             r.words.moved(point, self.place(point))
@@ -700,6 +727,10 @@ class Reader(QWidget):
     # ------------------------------------------------------------ interface
     def _build(self):
         self.top, self.bottom = Bar(self, True), Bar(self, False)
+        self.controls, self.out = True, 1.0   # whether the bars are wanted, and how far out they are
+        self.gliding = QVariantAnimation(self)
+        self.gliding.valueChanged.connect(self._glide)
+        self.gliding.finished.connect(self._glided)
         name = paper(self.title, 14, theme.BOLD)
         name.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         top = self.top.box
@@ -739,12 +770,16 @@ class Reader(QWidget):
     def resizeEvent(self, _):
         w, h = self.width(), self.height()
         self.canvas.setGeometry(0, 0, w, h)
-        self.top.setGeometry(0, 0, w, 58)
-        self.bottom.setGeometry(0, h - 58, w, 58)
+        self._place_bars()
         self.message.move((w - self.message.width()) // 2, h // 2)
         for widget in (self.toast, self.end, self.panel):
             if widget:
                 self.centre(widget)
+
+    def _place_bars(self):
+        w, h, hidden = self.width(), self.height(), round(58 * (1 - self.out))
+        self.top.setGeometry(0, -hidden, w, 58)
+        self.bottom.setGeometry(0, h - 58 + hidden, w, 58)
 
     def centre(self, widget):
         if getattr(widget, "fills", False):
@@ -794,20 +829,42 @@ class Reader(QWidget):
         if near:
             self.hiding.stop()
             self.show_controls(True)
-        elif self.top.isVisible() and not self.pinned and not self.hiding.isActive():
+        elif self.controls and not self.pinned and not self.hiding.isActive():
             self.hiding.start()
 
     def show_controls(self, on):
-        if self.closed:
+        """The bars glide in from their edge, and leave a little more slowly."""
+        if self.closed or on == self.controls:
             return
-        for bar in (self.top, self.bottom):
-            bar.setVisible(on)
-            if on:
+        self.controls = on
+        self.gliding.stop()
+        if on:
+            for bar in (self.top, self.bottom):
+                bar.show()
                 bar.raise_()
+        if calm() or not self.isVisible():
+            self.out = float(on)
+            self._place_bars()
+            self._glided()
+            return
+        self.gliding.setStartValue(self.out)
+        self.gliding.setEndValue(float(on))
+        self.gliding.setDuration(240 if on else 320)
+        self.gliding.setEasingCurve(QEasingCurve.Type.OutCubic if on else QEasingCurve.Type.InOutCubic)
+        self.gliding.start()
+
+    def _glide(self, value):
+        self.out = value
+        self._place_bars()
+
+    def _glided(self):
+        if not self.controls:
+            self.top.hide()
+            self.bottom.hide()
 
     def toggle_controls(self):
         self.hiding.stop()
-        self.pinned = not self.top.isVisible()
+        self.pinned = not self.controls
         self.show_controls(self.pinned)
 
     # ------------------------------------------------------------ opening

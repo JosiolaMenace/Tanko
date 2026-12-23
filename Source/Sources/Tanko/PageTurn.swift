@@ -29,7 +29,8 @@ enum PageTurn: String, CaseIterable {
     }
 }
 
-/// A tab that comes out of the edge the next page will come from, and fills with red until the swipe turns the page.
+/// A tab that comes out of the edge the next page will come from, and fills with red. Once it is full, letting go
+/// turns the page.
 final class TurnHint: NSView {
     private var side = PageTurn.Side.right
     private(set) var progress: CGFloat = 0

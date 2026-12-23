@@ -129,6 +129,8 @@ final class ReaderCanvas: NSScrollView {
 
     /// Called just before another page is shown: the one on screen gives way to it from the side it comes from.
     func animateTurn(_ delta: Int) {
+        swipe = .zero
+        hint.hide()
         guard Date().timeIntervalSince(lastTurn) > 0.2 else { lastTurn = Date(); return }   // leafing fast: straight to the page
         lastTurn = Date()
         PageTurn.chosen.play(on: contentView, from: side(of: delta, vertical: turnedVertically))
@@ -375,11 +377,20 @@ final class ReaderCanvas: NSScrollView {
             (swipe, swipeTurned, swipeScrolled) = (.zero, false, Date().timeIntervalSince(lastPan) < 0.35)
         }
 
-        if event.phase == .ended || event.phase == .cancelled { hint.hide() }
         if isGesture {
             if swipeTurned { return }
-            if swipeScrolled || canMove(dx, dy) {
+            if !swipeScrolled, event.phase == .ended || event.phase == .cancelled {
+                // The fingers lift: only now does the page turn, once, and what the swipe still carries is ignored.
+                let (x, y) = (swipe.x, swipe.y)
+                swipeTurned = true
+                swipe = .zero
+                hint.hide()
+                if event.phase == .ended, max(abs(x), abs(y)) >= swipeToTurn { turn(byX: x, y: y) }
+                return
+            }
+            if swipeScrolled || (canMove(dx, dy) && !takesBack(dx, dy)) {
                 swipeScrolled = true
+                hint.hide()
                 if canMove(dx, dy) { lastPan = Date() }
                 return super.scrollWheel(with: event)
             }
@@ -387,13 +398,10 @@ final class ReaderCanvas: NSScrollView {
             swipe.x += dx
             swipe.y += dy
             let (delta, vertical) = direction(swipe.x, swipe.y), far = max(abs(swipe.x), abs(swipe.y))
-            if far > swipeToTurn {
-                swipeTurned = true  // one swipe, one page
-                hint.hide()
-                turn(byX: swipe.x, y: swipe.y)
-            } else if model.canTurn(delta), ![.ended, .cancelled].contains(event.phase) {
-                hint.show(far / swipeToTurn, side: side(of: delta, vertical: vertical), in: bounds)
-            }
+            // However long the swipe, moving back a little is enough to change one's mind.
+            let most = swipeToTurn * 1.15
+            if far > most { swipe = CGPoint(x: swipe.x * most / far, y: swipe.y * most / far) }
+            hint.show(model.canTurn(delta) ? far / swipeToTurn : 0, side: side(of: delta, vertical: vertical), in: bounds)
         } else if canMove(dx, dy) {
             super.scrollWheel(with: event)
             lastWheelTurn = Date()  // a short pause at the edge before the wheel starts turning pages
@@ -401,6 +409,11 @@ final class ReaderCanvas: NSScrollView {
             lastWheelTurn = Date()
             turn(byX: dx, y: dy)
         }
+    }
+
+    /// Whether the fingers go back on the swipe under way.
+    private func takesBack(_ dx: CGFloat, _ dy: CGFloat) -> Bool {
+        abs(swipe.y) >= abs(swipe.x) ? abs(dy) >= abs(dx) && dy * swipe.y < 0 : abs(dx) > abs(dy) && dx * swipe.x < 0
     }
 
     private func turn(byX x: CGFloat, y: CGFloat) {

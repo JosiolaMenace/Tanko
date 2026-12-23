@@ -151,18 +151,72 @@ def test_pairing_shifts(window):
 
 def test_a_nudge_does_not_turn_the_page_but_a_swipe_does_once(window):
     reader = read(window, "Paper Harbour")
-    begin = Qt.ScrollPhase.ScrollUpdate
-    wheel(reader, dx=31, steps=8, phase=begin)       # left to right: forward in a right-to-left book
+    update, end = Qt.ScrollPhase.ScrollUpdate, Qt.ScrollPhase.ScrollEnd
+    wheel(reader, dx=31, steps=8, phase=update)      # left to right: forward in a right-to-left book
+    wheel(reader, phase=end)
     assert reader.spread == 0
     pause(230)
-    wheel(reader, dx=31, steps=40, phase=begin)
+    wheel(reader, dx=31, steps=40, phase=update)
+    pause(300)
+    assert reader.spread == 0                        # the fingers are still there: so is the page
+    wheel(reader, phase=end)
+    assert reader.spread == 1
+    wheel(reader, dx=31, steps=40, phase=update)     # what the swipe still carries
+    wheel(reader, phase=end)
     assert reader.spread == 1
     pause(230)
-    wheel(reader, dy=-31, steps=5, phase=begin)
+    wheel(reader, dy=-31, steps=5, phase=update)
+    wheel(reader, phase=end)
     assert reader.spread == 1
     pause(230)
     wheel(reader, dy=-120)                           # one notch of a mouse wheel
     assert reader.spread == 2
+
+
+def test_moving_back_before_letting_go_keeps_the_page(window):
+    reader = read(window, "Paper Harbour")
+    canvas, update = reader.canvas, Qt.ScrollPhase.ScrollUpdate
+    wheel(reader, dx=31, steps=60, phase=update)
+    assert canvas.hint.progress == 1
+    wheel(reader, dx=-31, steps=4, phase=update)
+    assert canvas.hint.progress < 1
+    wheel(reader, phase=Qt.ScrollPhase.ScrollEnd)
+    assert reader.spread == 0
+
+
+def test_the_touchpad_says_when_the_fingers_lift(window):
+    from tanko.touchpad import touchpad
+    pad, reader = touchpad(), read(window, "Paper Harbour")
+    pad.report(2, [True, True, False])
+    assert pad.holding
+    wheel(reader, dx=31, steps=20)
+    pause(250)
+    pad.report(2, [True, True, False])
+    wheel(reader, dx=1, steps=3)                     # a rest in the middle of a swipe loses nothing
+    assert reader.spread == 0 and reader.canvas.hint.progress == 1
+    pad.report(2, [True, False, False])
+    assert reader.spread == 1 and not pad.holding
+    wheel(reader, dx=31, steps=20)                   # Windows goes on scrolling for a while
+    pause(150)
+    assert reader.spread == 1
+    pad.report(2, [True, True, False])               # a new swipe doesn't have to wait for it
+    wheel(reader, dx=31, steps=20)
+    pad.report(2, [False, False, False])
+    assert reader.spread == 2
+    pad.report(3, [True, True])                      # small touchpads tell in two reports
+    assert pad.fingers == 0
+    pad.report(0, [True, False])
+    assert pad.fingers == 3
+    pad.report(0, [False, False])
+    assert pad.fingers == 0
+
+
+def test_without_touchpad_reports_the_page_turns_when_the_movement_stops(window):
+    reader = read(window, "Paper Harbour")
+    wheel(reader, dx=31, steps=20)
+    assert reader.spread == 0
+    pause(180)
+    assert reader.spread == 1
 
 
 def test_a_wide_view_scrolls_before_it_turns(window):
@@ -200,24 +254,31 @@ def test_turning_back_lands_where_the_page_was_left(window):
     assert canvas.at.y() == 0
 
 
-def test_a_swipe_announces_the_turn(window):
+def test_a_swipe_announces_the_turn(window, monkeypatch):
+    monkeypatch.setattr("tanko.reader.calm", lambda: False)     # whatever this computer's settings say
     reader = read(window, "Paper Harbour")
     canvas, update = reader.canvas, Qt.ScrollPhase.ScrollUpdate
     wheel(reader, dx=-31, steps=6, phase=update)        # nothing before the first page: nothing announced
     assert canvas.hint.progress == 0
+    wheel(reader, phase=Qt.ScrollPhase.ScrollEnd)
     pause(230)
     wheel(reader, dx=31, steps=8, phase=update)
     assert .6 < canvas.hint.progress < .75 and canvas.hint.side == "left" and reader.spread == 0
     canvas.grab()
-    pause(500)                                          # let go: it leaves, and the page stays
+    wheel(reader, phase=Qt.ScrollPhase.ScrollEnd)
+    pause(300)                                          # let go: it leaves, and the page stays
     assert canvas.hint.progress == 0 and reader.spread == 0
     wheel(reader, dy=-31, steps=6, phase=update)
     assert canvas.hint.side == "bottom"
     wheel(reader, dy=-31, steps=8, phase=update)
+    assert reader.spread == 0 and canvas.hint.progress == 1
+    wheel(reader, phase=Qt.ScrollPhase.ScrollEnd)
+    pause(200)
     assert reader.spread == 1 and canvas.from_ == "bottom" and canvas.hint.progress == 0
 
 
-def test_page_turns_are_soft_unless_told_otherwise(window):
+def test_page_turns_are_soft_unless_told_otherwise(window, monkeypatch):
+    monkeypatch.setattr("tanko.reader.calm", lambda: False)
     reader = read(window, "Paper Harbour")
     canvas = reader.canvas
     press(window, Key.Key_Left)
@@ -236,6 +297,31 @@ def test_page_turns_are_soft_unless_told_otherwise(window):
     window.library.set("turn", "none")
     press(window, Key.Key_Right)
     assert reader.spread == 0 and canvas.before is None
+
+
+def test_the_bars_glide_in_and_out(window, monkeypatch):
+    calm = False
+    monkeypatch.setattr("tanko.reader.calm", lambda: calm)
+    reader = read(window, "Paper Harbour")
+    top, bottom, height = reader.top, reader.bottom, reader.height()
+    reader.pointer_near_edge(True)
+    pause(300)
+    assert top.y() == 0 and bottom.y() == height - 58
+    reader.pointer_near_edge(False)
+    pause(660)                                          # half a second, then on their way out
+    assert -58 < top.y() < 0 and height - 58 < bottom.y() < height and top.isVisible()
+    reader.pointer_near_edge(True)                      # back before they are gone: from where they are
+    at = top.y()
+    pause(60)
+    assert at < top.y() <= 0
+    pause(300)
+    assert top.y() == 0
+    reader.show_controls(False)
+    pause(400)
+    assert not top.isVisible() and not bottom.isVisible()
+    calm = True
+    reader.show_controls(True)
+    assert top.isVisible() and top.y() == 0
 
 
 def test_clicks(window):

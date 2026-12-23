@@ -122,9 +122,9 @@ forgiven.
 - **Bookmarks**, a **grid of all pages**, and the next volume offered at the end of each one.
 - **Page turns you mean.** With a touchpad, the page turns on a clear swipe, once for each swipe, and not on a slight
   brush. Going back lands where you left the previous page, at the zoom you have now.
-- **No surprise.** While you swipe, a small tab comes out of the side the next page is on and fills with red; let go before
-  it is full and nothing happens. Pages then slide gently into place. **Settings › Page turns** offers *Slide*, *Fade* or
-  *None*.
+- **No surprise.** While you swipe, a small tab comes out of the side the next page is on and fills with red. Once it is
+  full, lift your fingers and the page turns; move back a little first, and it stays. Pages then slide gently into
+  place. **Settings › Page turns** offers *Slide*, *Fade* or *None*.
 
 These choices are remembered for each series.
 
