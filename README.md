@@ -1,27 +1,43 @@
-<p align="center"><img src="Icons/9-Gutters.png" alt="" width="112"></p>
+<p align="center"><img src="Icons/9-Gutters.png" alt="Tankō manga reader icon" width="112"></p>
 
-<h1 align="center">Tankō</h1>
+<h1 align="center">Tankō: free manga and comic reader for Mac and Windows</h1>
 
-<p align="center">A quiet manga reader for Mac and Windows.<br>Point it at your folders: it sorts out the series, the artists and where you stopped.</p>
+<p align="center">Read your CBZ, CBR, PDF and EPUB manga, comics and webtoons in a clean desktop app.<br>
+Point Tankō at your folders: it sorts the series and artists, and remembers your page.</p>
 
 <p align="center">
-  <a href="https://github.com/JosiolaMenace/Tanko/releases/latest"><b>Download</b></a> ·
-  <a href="#install">Install</a> ·
-  <a href="#the-library">Library</a> ·
-  <a href="#the-reader">Reader</a> ·
-  <a href="#shortcuts">Shortcuts</a> ·
-  <a href="#common-questions">Questions</a> ·
-  <a href="#build-it-yourself">Build</a>
+  <a href="https://github.com/JosiolaMenace/Tanko/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/JosiolaMenace/Tanko?label=download&color=E5372B"></a>
+  <img alt="macOS 14 or later" src="https://img.shields.io/badge/macOS-14%2B-17161A">
+  <img alt="Windows 10 and 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-17161A">
+  <a href="LICENSE"><img alt="GPL-3.0 licence" src="https://img.shields.io/badge/licence-GPL--3.0-17161A"></a>
 </p>
 
-![The library, with the book being read at the top and every series below](Docs/pictures/mac-library.png)
+<p align="center">
+  <a href="https://github.com/JosiolaMenace/Tanko/releases/latest"><b>Download for Mac or Windows</b></a> ·
+  <a href="#install">Install</a> ·
+  <a href="#manga-library">Library</a> ·
+  <a href="#manga-and-comic-reader">Reader</a> ·
+  <a href="#keyboard-shortcuts">Shortcuts</a> ·
+  <a href="#common-questions">Questions</a>
+</p>
 
-- **Your files stay as they are.** Tankō reads the folders and files you already have. It never renames or moves them.
-- **It understands names.** `Berserk T01`, `Berserk v02` and `ベルセルク 第03巻` end up in one series.
-- **It reads almost anything**: folders of images, CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z, PDF, and EPUB made of images.
-- **It stays out of the way.** The controls appear only when you go to the edge of the page, and the full screen lets
-  text recognition (OCR) tools draw over it.
-- **It is private.** No account, no tracking, nothing sent anywhere. Tankō itself never goes online.
+![Tankō's manga library on a Mac, with the book being read at the top and every series below](Docs/pictures/mac-library.png)
+
+Tankō (or *Tanko*) is a free, open-source app to read the manga and comics you keep on your computer. It works offline,
+without an account, adverts or tracking.
+
+- **Opens nearly every comic format**: CBZ, CBR, CB7, CBT, ZIP, RAR, 7Z, PDF, EPUB made of images, and plain folders of
+  images.
+- **Sorts your library by itself.** `Berserk T01`, `Berserk v02` and `ベルセルク 第03巻` become one series, with its artist,
+  its volumes and the ones you are missing.
+- **Made for manga.** Right to left, two pages side by side, or a long strip for webtoons and manhwa. Western comics read
+  left to right.
+- **Remembers everything**: your page, bookmarks, what you have read, and the view you chose for each series.
+- **Stays out of the way.** The controls appear only at the edge of the screen, and page turns are soft.
+- **Leaves your files alone.** It reads them where they are, and never renames or moves them.
+- **Friendly to Japanese learners.** Copy the text of a page, or use your own OCR tool over the full screen.
+
+If you like Tankō, a star ★ helps other readers find it.
 
 The books in these pictures were drawn for this page. Tankō comes without any manga.
 
@@ -60,14 +76,14 @@ Tankō is free and isn't signed with a paid developer certificate, so your compu
 Next time, the panel at the top of the library takes you back to your page. New files in your folders appear by
 themselves.
 
-## The library
+## Manga library
 
 ### Series, artists, folders
 
 Three tabs show the same books in three ways: every **series**, grouped by **artist**, or by **folder**, the way you
 arranged them on your disk. You can also filter (unread, reading, finished, favourites) and sort.
 
-![The library grouped by artist](Docs/pictures/mac-artists.png)
+![The manga library grouped by artist](Docs/pictures/mac-artists.png)
 
 ### One page for each work
 
@@ -82,7 +98,7 @@ hundred well-known works under their Japanese, English and French titles: *Bonne
 
 ![One series with a French and a Japanese edition](Docs/pictures/mac-editions.png)
 
-### How names are read
+### File names it understands
 
 There is nothing to fill in. Tankō looks at the file name, its folders, and the `ComicInfo.xml` that many manga tools
 add. All of these work:
@@ -111,9 +127,9 @@ this computer only.
 Search by series, artist or volume, in Japanese or in romaji: `asagiri`, `punpun 3`, `shuuden`. Small typos are
 forgiven.
 
-## The reader
+## Manga and comic reader
 
-![Two pages open in the reader](Docs/pictures/mac-reader.png)
+![Two manga pages side by side, read from right to left](Docs/pictures/mac-reader.png)
 
 - **One page, two pages or a long strip** for webtoons, which Tankō recognises by their tall pages.
 - **Right to left or left to right.** Manga starts right to left. Folders named *BD* or *Comics* start left to right.
@@ -152,26 +168,7 @@ read on your computer:
 - **On Windows 10**, by Windows' built-in recognition, for the languages you add in **Settings › Time & Language ›
   Language** with their *optical character recognition*. It is less accurate, and poor with vertical text.
 
-## Optional: look up words
-
-If you use [Uyomi](https://github.com/JosiolaMenace/Uyomi), a free Japanese dictionary tool, Tankō can show what a word
-means when you rest the pointer on it, and add it to [Anki](https://apps.ankiweb.net/). This is **off** until you connect
-Uyomi in the settings; without it, nothing in Tankō mentions it again.
-
-![A dictionary card beside a word of the page](Docs/pictures/mac-words.png)
-
-1. Install Uyomi **from its source code** ([on a Mac](https://github.com/JosiolaMenace/Uyomi#installing-from-the-source-code-intel-macs),
-   [on Windows](https://github.com/JosiolaMenace/Uyomi/blob/main/CONTRIBUTING.md#running-from-source)), and open it once so that it gets its
-   dictionaries. The ready-made Uyomi app can't be connected, because Tankō runs Uyomi's own code in the background.
-2. In Tankō, open **Settings › Word lookup**, click **Connect…** and choose Uyomi's folder.
-3. Open a book in Japanese and rest the pointer on a word.
-
-**U** turns the lookup on and off, and **A** adds the word to Anki with its sentence. The card uses Uyomi's language,
-dictionaries and Anki deck. **Disconnect**, in the same place, removes it all.
-
-![The settings, with word lookup not connected](Docs/pictures/mac-settings.png)
-
-## Shortcuts
+## Keyboard shortcuts
 
 | Key | Action |
 |---|---|
@@ -197,7 +194,7 @@ dictionaries and Anki deck. **Disconnect**, in the same place, removes it all.
 | **⌘C** / **Ctrl+C** | Copy the selected text, or else the page as an image |
 | **L** | Select text on the page |
 | **⇧⌘C** / **Ctrl+Shift+C** | Copy all the text of the page |
-| **U**, **A** | With Uyomi connected: word lookup on or off, add the word to Anki |
+| **U**, **A** | With [word lookup](Docs/word-lookup.md): turn it on or off, add the word to Anki |
 
 ## Mac and Windows
 
@@ -207,16 +204,37 @@ Both read the same formats, recognise names in the same way and follow the light
 |---|---|---|
 | Library, series pages, search, corrections | Yes | Yes |
 | Reader, full screen for OCR tools, bookmarks | Yes | Yes |
-| Optional word lookup with Uyomi | Yes | Yes, still new: please report problems |
 | Selecting and copying text on the page | Yes | Yes, best on Windows 11 |
 | Duplicates and reading statistics | Yes | Yes |
 | HEIC and JPEG XL images | Yes | Yes |
+| [Optional word lookup](Docs/word-lookup.md) | Yes | Yes, still new: please report problems |
 
 | Mac, dark | Windows |
 |---|---|
-| ![The library on a Mac in dark mode](Docs/pictures/mac-dark.png) | ![The library on Windows](Docs/pictures/windows-library-light.png) |
+| ![The library on a Mac in dark mode](Docs/pictures/mac-dark.png) | ![The manga reader's library on Windows](Docs/pictures/windows-library-light.png) |
+
+### Optional: a dictionary for Japanese
+
+Tankō can also show what a Japanese word means under the pointer and add it to Anki, through a separate free tool. It is
+off unless you set it up: see [Looking up Japanese words](Docs/word-lookup.md).
 
 ## Common questions
+
+**How do I open a CBZ or CBR file on a Mac or on Windows?**
+[Install Tankō](#install), then drop the file, or the folder that holds your files, on its window. CB7, ZIP, RAR, PDF and
+EPUB files open in the same way, with nothing to extract.
+
+**Does it work offline?**
+Yes. Tankō never goes online, and your books and progress stay on your computer.
+
+**Does it read webtoons, manhwa and western comics?**
+Yes. Long pages open as a continuous strip, and you can choose the reading direction for each series.
+
+**Can it download manga or read it from websites?**
+No, and it doesn't provide or link to any. It opens files you already have.
+
+**Is there a version for iPhone, Android or Linux?**
+No, only for Mac and Windows.
 
 **Where is my progress kept?**
 On a Mac, in `~/Library/Application Support/Tanko`. On Windows, in `%APPDATA%\Tanko`. A copy is made each day and kept for
@@ -233,9 +251,6 @@ removes the last copy of a volume.
 **An EPUB doesn't open.**
 Tankō reads EPUBs made of images, as manga usually are, not novels. Files with copy protection (DRM) or a password can't be
 opened either.
-
-**Where can I get manga?**
-Tankō doesn't provide any, nor links to any. It opens files you already have.
 
 **How do I uninstall it?**
 On a Mac, move Tankō to the Trash. On Windows, use **Settings › Apps**. Your progress stays in the folder above, which you
@@ -281,9 +296,16 @@ portable zip and, with [Inno Setup](https://jrsoftware.org/isinfo.php), the inst
 | `Source/Tools`, `Icons` | Draws the icon, and the other designs considered |
 | `Windows/tanko` | Windows app, in Python with Qt |
 | `Windows/tests`, `Windows/packaging` | Windows: tests and installer |
-| `Docs` | This page's pictures, and the script that drew their books |
+| `Docs` | The word lookup page, this page's pictures, and the script that drew their books |
 
-GitHub tests every change on both systems. A tag such as `v2.4.0` prepares a release.
+GitHub tests every change on both systems. A tag such as `v2.4.1` prepares a release.
+
+## In other languages
+
+- **Français** : Tankō est un lecteur de manga, de BD et de webtoons gratuit pour Mac et Windows. Il ouvre les fichiers CBZ,
+  CBR, PDF et EPUB, et range votre bibliothèque par série et par artiste. L'application est en anglais.
+- **日本語**：Tankō は Mac と Windows 用の無料の漫画ビューアです。CBZ、CBR、ZIP、RAR、PDF、画像の EPUB を開き、右開きと見開き表示に
+  対応しています。アプリの表示は英語です。
 
 ## Licence
 
