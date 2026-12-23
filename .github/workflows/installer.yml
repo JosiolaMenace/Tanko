@@ -1,0 +1,41 @@
+# By hand, on a draft or published release: its Windows installer is really run, the installed app opened, then uninstalled.
+name: Installer
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to try
+        default: v2.2.0
+permissions:
+  contents: write   # drafts are hidden otherwise; nothing is written
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r Windows/requirements.txt
+      - name: Install, open, uninstall
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          gh release download $env:TAG --pattern "*setup.exe" --dir dl
+          if ($LASTEXITCODE) { throw "download failed" }
+          $setup = (Get-Item dl\*setup.exe).FullName
+          $app = "$env:RUNNER_TEMP\Tanko"
+          $p = Start-Process $setup "/VERYSILENT /CURRENTUSER /SUPPRESSMSGBOXES /NORESTART /DIR=`"$app`"" -Wait -PassThru
+          if ($p.ExitCode) { throw "installer: $($p.ExitCode)" }
+          $links = Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs" -Recurse -Filter "Tank*.lnk"
+          if (-not $links) { throw "not in the Start menu" }
+          python Windows/packaging/try_app.py "$app\Tanko.exe" pictures
+          if ($LASTEXITCODE) { throw "the installed app failed" }
+          $p = Start-Process "$app\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          Start-Sleep 5
+          if (Test-Path "$app\Tanko.exe") { throw "still there after uninstalling" }
+          Write-Host "Installed, opened and uninstalled"
