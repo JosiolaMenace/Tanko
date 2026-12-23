@@ -1,7 +1,8 @@
 """One open book: its pages, how they are laid out, and everything the mouse, touchpad and keyboard do there."""
+import sys
 import time
 
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QSize, Qt, QThreadPool, QTimer
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QVariantAnimation
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
@@ -67,6 +68,75 @@ class Loader:
         run(end)
 
 
+def calm():
+    """Windows' "Animation effects" are off: nothing slides."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    on = ctypes.c_int(1)
+    ctypes.windll.user32.SystemParametersInfoW(0x1042, 0, ctypes.byref(on), 0)   # SPI_GETCLIENTAREAANIMATION
+    return not on.value
+
+
+class TurnHint:
+    """A tab that comes out of the edge the next page will come from, and fills with red until the swipe turns the page."""
+    DEPTH, LENGTH = 46, 128
+
+    def __init__(self, canvas):
+        self.canvas, self.progress, self.side, self.opacity = canvas, 0.0, "right", 1.0
+        self.resting = QTimer(canvas, singleShot=True, interval=180)   # a touchpad doesn't say when the fingers leave it
+        self.resting.timeout.connect(self.hide)
+        self.leaving = QVariantAnimation(canvas, startValue=1.0, endValue=0.0, duration=180)
+        self.leaving.valueChanged.connect(self._fade)
+        self.leaving.finished.connect(self._gone)
+
+    def show(self, progress, side):
+        self.leaving.stop()
+        self.progress, self.side, self.opacity = min(progress, 1), side, 1.0
+        self.resting.start()
+        self.canvas.update()
+
+    def hide(self):
+        self.resting.stop()
+        if self.progress and self.leaving.state() != QVariantAnimation.State.Running:
+            self.leaving.start()
+
+    def _fade(self, value):
+        self.opacity = value
+        self.canvas.update()
+
+    def _gone(self):
+        self.progress = 0.0
+        self.canvas.update()
+
+    def paint(self, p):
+        out = self.DEPTH * (1 - (1 - min(max((self.progress - .08) / .6, 0), 1)) ** 2)   # the first few points say nothing yet
+        if out <= 0:
+            return
+        d, n, w, h = self.DEPTH, self.LENGTH, self.canvas.width(), self.canvas.height()
+        lean = n * theme.LEAN / 2
+
+        def at(x, y):   # drawn as for the right edge, then turned to the others
+            return {"right": QPointF(w - out + x, h / 2 - n / 2 + y), "left": QPointF(out - x, h / 2 - n / 2 + y),
+                    "bottom": QPointF(w / 2 - n / 2 + y, h - out + x), "top": QPointF(w / 2 - n / 2 + y, out - x)}[self.side]
+        shape = theme.QPolygonF([at(lean, 0), at(d + 2, 0), at(d + 2, n), at(0, n)])
+        x = d * (1 - self.progress)
+        red = theme.QPolygonF([at(x + lean, 0), at(d + 2, 0), at(d + 2, n), at(x, n)])
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setOpacity(self.opacity)
+        p.setPen(Qt.PenStyle.NoPen)
+        for polygon, color in ((shape, INK), (red, RED)):
+            p.setBrush(color)
+            p.drawPolygon(polygon)
+        p.setBrush(Qt.BrushStyle.NoBrush)
+        p.setPen(theme.QPen(PAPER, 2))
+        p.drawPolygon(shape)
+        p.setPen(theme.QPen(PAPER, 3, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin))
+        p.drawPolyline(theme.QPolygonF([at(d / 2 + 1, n / 2 - 8), at(d / 2 + 9, n / 2), at(d / 2 + 1, n / 2 + 8)]))
+        p.restore()
+
+
 class Canvas(QWidget):
     """Lays out, scrolls and draws the pages."""
 
@@ -76,6 +146,11 @@ class Canvas(QWidget):
         self.scaled, self.pressed, self.dragged = {}, None, False
         self.swipe, self.swipe_time, self.swipe_turned, self.swipe_scrolled, self.pan_time = 0.0, 0.0, False, False, 0.0
         self.wheel_time = 0.0
+        self.hint, self.before, self.moved, self.turn_time, self.vertical = TurnHint(self), None, 1.0, 0.0, False
+        self.turning = QVariantAnimation(self, startValue=0.0, endValue=1.0)
+        self.turning.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.turning.valueChanged.connect(self._turning)
+        self.turning.finished.connect(self._turned)
         self.left_at = {}   # page -> where it was when the reader turned to the next one
         self.setMouseTracking(True)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
@@ -221,9 +296,56 @@ class Canvas(QWidget):
             self.scaled[page] = key, QPixmap.fromImage(source.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
         return self.scaled[page][1]
 
+    def side(self, delta, vertical):
+        """The edge the page comes from."""
+        if vertical:
+            return "bottom" if delta > 0 else "top"
+        return "right" if (delta > 0) != self.reader.prefs["rtl"] else "left"
+
+    def animate(self, delta):
+        """Called just before another page is shown: the one on screen gives way to it."""
+        t, self.turn_time, before = time.monotonic(), time.monotonic(), self.turn_time
+        self.turning.stop()
+        self.before, style = None, self.reader.library["turn"]
+        if style == "none" or t - before < .2 or not self.isVisible():   # leafing fast: straight to the page
+            return
+        self.hint.leaving.stop()
+        self.hint.progress = 0.0
+        self.before = self.grab()
+        self.from_ = None if style == "fade" or calm() else self.side(delta, self.vertical)
+        self.moved = 0.0
+        self.turning.setDuration(280 if self.from_ else 220)
+        self.turning.start()
+
+    def _turning(self, value):
+        self.moved = value
+        self.update()
+
+    def _turned(self):
+        self.before = None
+        self.update()
+
     def paintEvent(self, _):
-        p, r = QPainter(self), self.reader
+        p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        if self.before is None:
+            self._paint(p)
+        elif self.from_ is None:
+            self._paint(p)
+            p.setOpacity(1 - self.moved)
+            p.drawPixmap(0, 0, self.before)
+            p.setOpacity(1)
+        else:
+            x, y = {"right": (1, 0), "left": (-1, 0), "bottom": (0, 1), "top": (0, -1)}[self.from_]
+            left, top = round(x * self.width() * (1 - self.moved)), round(y * self.height() * (1 - self.moved))
+            p.drawPixmap(left - x * self.width(), top - y * self.height(), self.before)
+            p.translate(left, top)
+            self._paint(p)
+            p.resetTransform()
+        self.hint.paint(p)
+
+    def _paint(self, p):
+        r = self.reader
         p.fillRect(self.rect(), QColor(BACKDROPS.get(r.library["backdrop"], "#000000")))
         if not r.loader:
             return
@@ -312,19 +434,31 @@ class Canvas(QWidget):
                 self.swipe = QPointF()
             return
         self.swipe += QPointF(dx, dy)
-        if max(abs(self.swipe.x()), abs(self.swipe.y())) > SWIPE:
+        far = max(abs(self.swipe.x()), abs(self.swipe.y()))
+        if far > SWIPE:
             self.swipe_turned = True   # one swipe, one page
+            self.hint.hide()
             self._turn(self.swipe.x(), self.swipe.y())
+        elif not r.strip:
+            delta, vertical = self._direction(self.swipe.x(), self.swipe.y())
+            if r.can_turn(delta):
+                self.hint.show(far / SWIPE, self.side(delta, vertical))
 
     def _turn(self, dx, dy):
         r = self.reader
         if r.strip:
             if abs(dy) >= abs(dx):
                 r.turn(1) if r.end.isVisible() and dy < 0 else r.past_end() if dy < 0 else r.end.hide()
-        elif abs(dy) >= abs(dx):
-            r.turn(1 if dy < 0 else -1)
         else:
-            r.turn(1 if (dx < 0) != r.prefs["rtl"] else -1)
+            delta, self.vertical = self._direction(dx, dy)
+            r.turn(delta)
+            self.vertical = False
+
+    def _direction(self, dx, dy):
+        """(1 or -1, whether it moves up or down)."""
+        if abs(dy) >= abs(dx):
+            return 1 if dy < 0 else -1, True
+        return 1 if (dx < 0) != self.reader.prefs["rtl"] else -1, False
 
     def mousePressEvent(self, event):
         if event.button() == Qt.MouseButton.LeftButton:
@@ -762,7 +896,15 @@ class Reader(QWidget):
         elif target >= 0:
             if delta > 0:
                 self.canvas.remember()
+            if not self.strip:
+                self.canvas.animate(delta)
             self.go(target if self.strip else self.spreads[target][0], returning=delta < 0)
+
+    def can_turn(self, delta):
+        """Whether turning would show anything else."""
+        if self.end.isVisible():
+            return delta < 0 or self.library.neighbour(self.book, 1) is not None
+        return bool(self.sizes) and (delta > 0 or self.spread > 0)
 
     def _log(self, pages):
         """Time counts up to three minutes a page: beyond that, the reader has left."""

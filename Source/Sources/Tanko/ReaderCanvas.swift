@@ -65,10 +65,13 @@ final class ReaderCanvas: NSScrollView {
     private var swipeScrolled = false
     private var lastWheelTurn = Date.distantPast
     private var lastPan = Date.distantPast
+    private var lastTurn = Date.distantPast
     /// How far two fingers travel before the page turns: a clear swipe, not a nudge.
     private let swipeToTurn: CGFloat = 140
     /// The share of the width, on each side, where a click turns the page.
     private let clickEdge: CGFloat = 0.15
+    private let hint = TurnHint()
+    private var turnedVertically = false
     private var dragStart: CGPoint?
     private var dragged = false
 
@@ -85,6 +88,11 @@ final class ReaderCanvas: NSScrollView {
         verticalScrollElasticity = .none
         automaticallyAdjustsContentInsets = false
         documentView = doc
+        wantsLayer = true
+        contentView.wantsLayer = true
+        hint.wantsLayer = true
+        hint.isHidden = true
+        addSubview(hint, positioned: .above, relativeTo: contentView)
         contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(didScroll), name: NSView.boundsDidChangeNotification, object: contentView)
@@ -117,6 +125,18 @@ final class ReaderCanvas: NSScrollView {
             scroll(to: CGPoint(x: model.prefs.rightToLeft ? doc.frame.width : 0, y: 0))
         }
         updatePages()
+    }
+
+    /// Called just before another page is shown: the one on screen gives way to it from the side it comes from.
+    func animateTurn(_ delta: Int) {
+        guard Date().timeIntervalSince(lastTurn) > 0.2 else { lastTurn = Date(); return }   // leafing fast: straight to the page
+        lastTurn = Date()
+        PageTurn.chosen.play(on: contentView, from: side(of: delta, vertical: turnedVertically))
+    }
+
+    private func side(of delta: Int, vertical: Bool) -> PageTurn.Side {
+        if vertical { return delta > 0 ? .bottom : .top }
+        return (delta > 0) != model.prefs.rightToLeft ? .right : .left
     }
 
     func zoomChanged(around point: CGPoint?) { relayout(keeping: point) }
@@ -355,6 +375,7 @@ final class ReaderCanvas: NSScrollView {
             (swipe, swipeTurned, swipeScrolled) = (.zero, false, Date().timeIntervalSince(lastPan) < 0.35)
         }
 
+        if event.phase == .ended || event.phase == .cancelled { hint.hide() }
         if isGesture {
             if swipeTurned { return }
             if swipeScrolled || canMove(dx, dy) {
@@ -365,9 +386,13 @@ final class ReaderCanvas: NSScrollView {
             guard event.momentumPhase.isEmpty else { return }
             swipe.x += dx
             swipe.y += dy
-            if max(abs(swipe.x), abs(swipe.y)) > swipeToTurn {
+            let (delta, vertical) = direction(swipe.x, swipe.y), far = max(abs(swipe.x), abs(swipe.y))
+            if far > swipeToTurn {
                 swipeTurned = true  // one swipe, one page
+                hint.hide()
                 turn(byX: swipe.x, y: swipe.y)
+            } else if model.canTurn(delta), ![.ended, .cancelled].contains(event.phase) {
+                hint.show(far / swipeToTurn, side: side(of: delta, vertical: vertical), in: bounds)
             }
         } else if canMove(dx, dy) {
             super.scrollWheel(with: event)
@@ -379,8 +404,14 @@ final class ReaderCanvas: NSScrollView {
     }
 
     private func turn(byX x: CGFloat, y: CGFloat) {
-        if abs(y) >= abs(x) { model.turn(y < 0 ? 1 : -1) }
-        else { model.turn((x < 0) != model.prefs.rightToLeft ? 1 : -1) }
+        let (delta, vertical) = direction(x, y)
+        turnedVertically = vertical
+        model.turn(delta)
+        turnedVertically = false
+    }
+
+    private func direction(_ x: CGFloat, _ y: CGFloat) -> (delta: Int, vertical: Bool) {
+        abs(y) >= abs(x) ? (y < 0 ? 1 : -1, true) : ((x < 0) != model.prefs.rightToLeft ? 1 : -1, false)
     }
 
     override func magnify(with event: NSEvent) {

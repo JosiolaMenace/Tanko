@@ -122,6 +122,9 @@ forgiven.
 - **Bookmarks**, a **grid of all pages**, and the next volume offered at the end of each one.
 - **Page turns you mean.** With a touchpad, the page turns on a clear swipe, once for each swipe, and not on a slight
   brush. Going back lands where you left the previous page, at the zoom you have now.
+- **No surprise.** While you swipe, a small tab comes out of the side the next page is on and fills with red; let go before
+  it is full and nothing happens. Pages then slide gently into place. **Settings › Page turns** offers *Slide*, *Fade* or
+  *None*.
 
 These choices are remembered for each series.
 
@@ -280,7 +283,7 @@ portable zip and, with [Inno Setup](https://jrsoftware.org/isinfo.php), the inst
 | `Windows/tests`, `Windows/packaging` | Windows: tests and installer |
 | `Docs` | This page's pictures, and the script that drew their books |
 
-GitHub tests every change on both systems. A tag such as `v2.3.0` prepares a release.
+GitHub tests every change on both systems. A tag such as `v2.4.0` prepares a release.
 
 ## Licence
 

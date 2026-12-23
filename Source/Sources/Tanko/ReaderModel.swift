@@ -193,8 +193,16 @@ final class ReaderModel: ObservableObject {
             markFinished()
         } else if target >= 0 {
             if delta > 0 { canvas?.rememberSpot() }
+            if !isStrip { canvas?.animateTurn(delta) }
             go(to: isStrip ? target : spreads[target][0], returning: delta < 0)
         }
+    }
+
+    /// Whether turning would show anything else.
+    func canTurn(_ delta: Int) -> Bool {
+        guard case .ready = status else { return false }
+        if showEnd { return delta < 0 || library.neighbour(of: book, 1) != nil }
+        return delta > 0 || (isStrip ? page : spreadIndex) > 0
     }
 
     func turnPastEnd() {

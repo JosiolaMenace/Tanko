@@ -200,6 +200,44 @@ def test_turning_back_lands_where_the_page_was_left(window):
     assert canvas.at.y() == 0
 
 
+def test_a_swipe_announces_the_turn(window):
+    reader = read(window, "Paper Harbour")
+    canvas, update = reader.canvas, Qt.ScrollPhase.ScrollUpdate
+    wheel(reader, dx=-31, steps=6, phase=update)        # nothing before the first page: nothing announced
+    assert canvas.hint.progress == 0
+    pause(230)
+    wheel(reader, dx=31, steps=8, phase=update)
+    assert .6 < canvas.hint.progress < .75 and canvas.hint.side == "left" and reader.spread == 0
+    canvas.grab()
+    pause(500)                                          # let go: it leaves, and the page stays
+    assert canvas.hint.progress == 0 and reader.spread == 0
+    wheel(reader, dy=-31, steps=6, phase=update)
+    assert canvas.hint.side == "bottom"
+    wheel(reader, dy=-31, steps=8, phase=update)
+    assert reader.spread == 1 and canvas.from_ == "bottom" and canvas.hint.progress == 0
+
+
+def test_page_turns_are_soft_unless_told_otherwise(window):
+    reader = read(window, "Paper Harbour")
+    canvas = reader.canvas
+    press(window, Key.Key_Left)
+    assert reader.spread == 1 and canvas.from_ == "left" and canvas.before is not None
+    pause(120)
+    assert 0 < canvas.moved < 1
+    canvas.grab()
+    press(window, Key.Key_Left)                         # leafing fast: no waiting
+    assert reader.spread == 2 and canvas.before is None
+    pause(250)
+    window.library.set("turn", "fade")
+    press(window, Key.Key_Right)
+    assert canvas.from_ is None and canvas.before is not None
+    pause(400)
+    assert canvas.before is None
+    window.library.set("turn", "none")
+    press(window, Key.Key_Right)
+    assert reader.spread == 0 and canvas.before is None
+
+
 def test_clicks(window):
     reader = read(window, "Paper Harbour")
     reader.show_controls(False)

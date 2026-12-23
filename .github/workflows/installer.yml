@@ -5,7 +5,7 @@ on:
     inputs:
       tag:
         description: Release to try
-        default: v2.3.0
+        default: v2.4.0
 permissions:
   contents: write   # drafts are hidden otherwise; nothing is written
 jobs:

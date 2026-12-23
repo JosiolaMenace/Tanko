@@ -217,6 +217,7 @@ class SettingsDialog(Dialog):
         super().__init__(window, "Settings", 540)
         self.box.addWidget(Heading("Reading"))
         self.choice("New series open as", "mode", [("Two pages", "double"), ("Single page", "single")])
+        self.choice("Page turns", "turn", [("Slide", "slide"), ("Fade", "fade"), ("None", "none")])
         self.choice("Background", "backdrop", [(n, n) for n in BACKDROPS])
         self.switch("Open books in full screen", "full_screen")
         self.box.addWidget(text("Manga reads right to left; folders named BD or Comics read left to right, and tall webtoons scroll. "

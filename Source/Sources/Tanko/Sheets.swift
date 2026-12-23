@@ -266,6 +266,7 @@ struct SettingsSheet: View {
     let close: () -> Void
     @AppStorage("defaultMode") private var mode = ReaderPrefs.Mode.double
     @AppStorage("openFullScreen") private var fullScreen = false
+    @AppStorage(PageTurn.key) private var pageTurn = PageTurn.slide
     @AppStorage("combineWorks") private var combine = true
     @AppStorage("hoverLookup") private var lookup = true
     @ObservedObject private var uyomi = Uyomi.shared
@@ -282,6 +283,7 @@ struct SettingsSheet: View {
                         Text("Two pages").tag(ReaderPrefs.Mode.double); Text("Single page").tag(ReaderPrefs.Mode.single)
                     }
                 }
+                row("Page turns") { Picker("Page turns", selection: $pageTurn) { ForEach(PageTurn.allCases, id: \.self) { Text($0.rawValue) } } }
                 row("Background") { Picker("Background", selection: $backdrop) { ForEach(Backdrop.allCases, id: \.self) { Text($0.rawValue) } } }
                 row("Open books in full screen") { Toggle("Open books in full screen", isOn: $fullScreen) }
                 Text("Manga reads right to left; folders named BD or Comics read left to right, and tall webtoons scroll. Changing any of these while reading is remembered for that series.")

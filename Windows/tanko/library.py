@@ -14,7 +14,7 @@ from PySide6.QtCore import QFile, QLocale, QObject, QRunnable, Qt, QThreadPool, 
 from . import books, metadata, names, works
 
 MODES = ("single", "double", "strip")
-DEFAULTS = {"mode": "double", "backdrop": "Black", "full_screen": False, "titles": "mine", "combine": True, "grouping": "Series",
+DEFAULTS = {"mode": "double", "backdrop": "Black", "turn": "slide", "full_screen": False, "titles": "mine", "combine": True, "grouping": "Series",
             "sorting": "Title", "filter": "Everything", "uyomi": "", "lookup": True, "show_kanji": False, "geometry": ""}
 
 
