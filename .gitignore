@@ -1,0 +1,17 @@
+# Books are never part of the project
+Samples/
+*.cbz
+*.cbr
+*.cb7
+*.cbt
+*.zip
+*.rar
+*.7z
+*.pdf
+*.epub
+
+# Built by Source/build.sh
+Tanko.app/
+.build/
+build/
+.DS_Store

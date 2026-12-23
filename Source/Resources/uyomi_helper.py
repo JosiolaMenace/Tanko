@@ -1,0 +1,289 @@
+"""Runs Uyomi's own text recognition, dictionary and Anki code for Tankō, without Uyomi's windows.
+
+Started by Tankō with Uyomi's Python:  python uyomi_helper.py <Uyomi folder>
+Requests come on stdin, one JSON object per line ("bytes": n raw pixel bytes follow). Answers go to stdout, one JSON
+object per line, with the request's "id". Nothing in Uyomi's folder, settings or dictionaries is changed.
+
+Text recognition stays on the main thread, whose run loop Live Text needs; lookups and Anki each have their own, so a
+page being read never delays a card, and a closed Anki never delays a lookup.
+"""
+import html
+import json
+import os
+import queue
+import re
+import sys
+import threading
+import traceback
+from collections import OrderedDict
+
+out = os.fdopen(os.dup(1), "w", encoding="utf-8")
+os.dup2(2, 1)   # a library that prints must not end up among the answers
+sys.path.insert(0, sys.argv[1])
+out_lock = threading.Lock()
+
+
+def answer(request, **values):
+    with out_lock:
+        out.write(json.dumps({"id": request["id"], **values}, ensure_ascii=False) + "\n")
+        out.flush()
+
+
+from uyomi.config import SETTINGS_FILE, Settings  # noqa: E402
+from uyomi.i18n import set_language, tr  # noqa: E402
+
+TAG = re.compile(r"(<span class='kw'>)(.*?)</span>", re.S)
+
+
+class Session:
+    """What depends on Uyomi's settings; made again when they change."""
+
+    def __init__(self):
+        from uyomi.anki import AnkiAdder, AnkiClient
+        from uyomi.source import make_source
+        self.stamp = self.now()
+        self.s = s = Settings.load()
+        set_language(s.language)
+        self.source = make_source(s, timeout=2.0)
+        url = os.environ.get("TANKO_ANKI_URL")   # tests only
+        self.adder = AnkiAdder(make_source(s, timeout=15.0), *([AnkiClient(url)] if url else []),
+                               format_name=s.anki_format, deck=s.anki_deck, known_query=s.anki_known_query)
+        self.adder.dictionaries = self.dictionaries = (s.main_dictionary, s.backup_dictionary)
+        self.adder.audio = s.anki_audio
+
+    @staticmethod
+    def now():
+        try:
+            return SETTINGS_FILE.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+
+session, session_lock = None, threading.Lock()
+
+
+def current():
+    global session
+    with session_lock:
+        if session is None or session.stamp != Session.now():
+            session = Session()
+        return session
+
+
+# ---------------------------------------------------------------- pages
+pages = OrderedDict()     # key -> uyomi.model.Page
+engine = None
+
+
+def read_page(request, pixels):
+    global engine
+    from PIL import Image
+
+    from uyomi.engines import open_engine
+    from uyomi.pipeline import ocr_image
+    if engine is None:
+        engine = open_engine(current().s.engine)[0]
+    image = Image.frombytes("RGBX", (request["width"], request["height"]), pixels).convert("RGB")
+    page = ocr_image(image, engine)
+    pages[request["page"]] = page
+    while len(pages) > 40:
+        pages.popitem(last=False)
+    answer(request, blocks=len(page.blocks), chars=sum(len(b.chars) for b in page.blocks), ms=round(page.ocr_ms))
+
+
+# ---------------------------------------------------------------- cards
+shown = {}      # number of the card -> what adding it to Anki needs (the last few cards)
+cards = 0
+
+
+def rect(page, box):
+    left, top, right, bottom = box.bounds()
+    return [left / page.width, top / page.height, (right - left) / page.width, (bottom - top) / page.height]
+
+
+def example(ex):
+    parts, at = [], 0
+    for m in TAG.finditer(ex.jp_html):
+        parts += [[ex.jp_html[at:m.start()], False], [m.group(2), True]]
+        at = m.end()
+    parts.append([ex.jp_html[at:], False])
+    return {"text": [[html.unescape(re.sub(r"<[^>]+>", "", t)), k] for t, k in parts if t], "translation": ex.en}
+
+
+def kanji_rows(use, term, reading):
+    from uyomi.kanji import MAX_MEANINGS, kanji_chars, main_readings, split_reading
+    entries = {}
+    for c in kanji_chars(term):
+        try:
+            found = use.source.kanji_entries(c)
+        except Exception:  # noqa: BLE001 — no kanji dictionary: the card goes without
+            return []
+        if found:
+            entries[c] = found[0]
+    split = split_reading(term, reading, entries)
+    return [{"kanji": c, "meaning": ", ".join((entries[c].get("definitions") or [])[:MAX_MEANINGS]),
+             "readings": [[r.text.replace(".", ""), r.same(split.used.get(c))]
+                          for r in main_readings(entries[c], split.used.get(c))]}
+            for c in kanji_chars(term) if c in entries]
+
+
+def card(use, page, hit, text, entries, index):
+    """The same choices as Uyomi's card (card.card_html), as data."""
+    global cards
+    from uyomi.app_card import entry_length
+    from uyomi.card import (COMMONNESS, MAX_GLOSSES, MAX_SECOND, commonness, first_example, inflection_text,
+                            split_dictionaries)
+    from uyomi.jlpt import default_index
+    from uyomi.yomitan import frequency_rank, inflection_rules, word_tags
+    e = entries[index]
+    hw = (e.get("headwords") or [{}])[0]
+    term, reading = hw.get("term", ""), hw.get("reading", "")
+    original = ((hw.get("sources") or [{}])[0]).get("originalText", "")
+    main, second = split_dictionaries(e, *use.dictionaries)
+    if not main:
+        main, second = second, []
+    rank = commonness(frequency_rank(e)[0], default_index().entry_level(e),
+                      any(t.lower().startswith("news") for t in word_tags(e)))
+    rules = inflection_rules(e)
+    glosses = list(dict.fromkeys(g for s in second for g in s.glosses))
+    others, labels = [], set()
+    for i, other in enumerate(entries):
+        o = (other.get("headwords") or [{}])[0]
+        t, r = o.get("term", ""), o.get("reading", "")
+        label = t if not r or r == t else f"{t} {r}"
+        if i != index and t and label not in labels and (t, r or t) != (term, reading or term):
+            labels.add(label)
+            others.append({"index": i, "label": label})
+    ex = first_example(main)
+    length = entry_length(e)
+    cards += 1
+    shown[cards] = (page, hit, text, entries, index, length)
+    shown.pop(cards - 20, None)
+    return {
+        "card": cards, "term": term, "reading": reading if reading != term else "",
+        "original": original if original != term else "", "inflection": inflection_text(rules) if rules else "",
+        "note": tr("usually kana") if reading and reading != term and main and main[0].usually_kana else "",
+        "common": rank, "commonLabel": tr(COMMONNESS[rank][1]) if rank is not None else "",
+        "senses": ["; ".join(s.glosses[:MAX_GLOSSES]) + ("; …" if len(s.glosses) > MAX_GLOSSES else "")
+                   for s in main[:use.s.card_senses]],
+        "more": max(len(main) - use.s.card_senses, 0), "second": " · ".join(glosses[:MAX_SECOND]),
+        "example": example(ex) if ex else None, "others": others[:3], "kanji": kanji_rows(use, term, reading),
+        "audio": use.s.card_audio,
+        "boxes": [rect(page, c.area) for c in hit.block.span(hit.offset, length)],
+    }
+
+
+recent = OrderedDict()    # text -> entries
+
+
+def hover(request):
+    use = current()
+    page = pages.get(request["page"])
+    hit = page.hit(request["x"] * page.width, request["y"] * page.height) if page else None
+    if hit is None:
+        return answer(request)
+    text, key = hit.text(use.s.scan_length), id(use)
+    here = {"here": rect(page, hit.char.area), "vertical": hit.block.vertical}
+    entries = recent.get((key, text))
+    if entries is None:
+        entries = use.source.term_entries(text)
+        recent[(key, text)] = entries
+        while len(recent) > 300:
+            recent.popitem(last=False)
+    if not entries:
+        return answer(request, **here)
+    answer(request, **here, word=card(use, page, hit, text, entries, 0))
+
+
+def other(request):
+    """Another word starting at the same place."""
+    if request["card"] not in shown:
+        return answer(request)
+    page, hit, text, entries, _, _ = shown[request["card"]]
+    answer(request, word=card(current(), page, hit, text, entries, request["index"]))
+
+
+# ---------------------------------------------------------------- Anki and pronunciation
+known_for = None
+
+
+def anki(request):
+    from uyomi.anki import SENTENCE_REACH, AnkiAdder
+    from uyomi.app_card import short_model
+    from uyomi.layout import sentence_context
+    global known_for
+    if request["card"] not in shown:
+        return answer(request)
+    use = current()
+    page, hit, text, entries, index, length = shown[request["card"]]
+    entries = [entries[index]] + [e for i, e in enumerate(entries) if i != index]
+    if request["op"] == "anki":
+        if not use.adder.anki.listening():
+            return answer(request, status="closed")
+        if known_for is not use:
+            use.adder.refresh_known(True)
+            known_for = use
+        result = use.adder.probe(*AnkiAdder.word_of(entries))
+    else:
+        lookup = text if index == 0 else text[:length]
+        block, offset = sentence_context(page.blocks, hit.block, hit.offset, SENTENCE_REACH)
+        result = use.adder.add(lookup, block, offset, length, entries, force=request.get("force", False))
+    answer(request, status=result.status, message=result.message, source=short_model(result.source or ""),
+           forceable=result.forceable, notes=list(result.note_ids))
+
+
+def show_in_anki(request):
+    answer(request, count=current().adder.open_in_anki(request["notes"]))
+
+
+def audio(request):
+    from uyomi.anki import AnkiAdder
+    from uyomi.audio import audio_file, word_audio
+    if request["card"] not in shown:
+        return answer(request)
+    _, _, _, entries, index, _ = shown[request["card"]]
+    term, reading, _ = AnkiAdder.word_of([entries[index]])
+    status, data = word_audio(term, reading)
+    answer(request, status=status, path=str(audio_file(term, reading, data)) if data else "")
+
+
+def hello(request):
+    use = current()
+    answer(request, ready=use.source.listening(), delay=use.s.hover_delay_ms, key=use.s.lookup_key)
+
+
+# ---------------------------------------------------------------- threads
+HANDLERS = {"hello": ("words", hello), "hover": ("words", hover), "other": ("words", other),
+            "anki": ("anki", anki), "add": ("anki", anki), "show": ("anki", show_in_anki), "audio": ("audio", audio)}
+queues = {name: queue.Queue() for name in ("pages", "words", "anki", "audio")}
+
+
+def run(request, handler, *more):
+    try:
+        handler(request, *more)
+    except Exception as e:  # noqa: BLE001 — said on the card; the next request starts afresh
+        traceback.print_exc()
+        answer(request, error=str(e) or type(e).__name__)
+
+
+def work(name):
+    while True:
+        run(*queues[name].get())
+
+
+def listen():
+    stdin = sys.stdin.buffer
+    while line := stdin.readline():
+        request = json.loads(line)
+        if request["op"] == "page":
+            queues["pages"].put((request, read_page, stdin.read(request["bytes"])))
+        else:
+            name, handler = HANDLERS[request["op"]]
+            queues[name].put((request, handler))
+    os._exit(0)   # Tankō is gone
+
+
+for name in ("words", "anki", "audio"):
+    threading.Thread(target=work, args=(name,), daemon=True).start()
+threading.Thread(target=listen, daemon=True).start()
+work("pages")
