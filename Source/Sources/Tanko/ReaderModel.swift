@@ -94,8 +94,10 @@ final class ReaderModel: ObservableObject {
     @Published private(set) var zoom: CGFloat = 1
     @Published private(set) var spreads: [[Int]] = []
     @Published var controlsVisible = true
-    @Published var showEnd = false
-    @Published var panel: Panel?
+    @Published var showEnd = false { didSet { if showEnd { words.close() } } }
+    @Published var panel: Panel? { didSet { if panel != nil { words.close() } } }
+    /// Something lies over the page, so the pointer is not on its words.
+    var covered: Bool { showEnd || panel != nil }
     @Published private(set) var bookmarks: [Int]
     /// Text on the page can be selected, looked up and copied.
     @Published private(set) var liveText = false

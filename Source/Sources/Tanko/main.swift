@@ -188,8 +188,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation, 
         if first, UserDefaults.standard.bool(forKey: "openFullScreen"), !window.isImmersive { window.toggleImmersive() }
     }
 
+    /// Full screen stays as it is: going back to the library is not a reason to leave it.
     @objc func closeBook() {
-        if window.isImmersive { window.toggleImmersive() }
         state.reader?.close()
         state.reader = nil
         Uyomi.shared.stop()

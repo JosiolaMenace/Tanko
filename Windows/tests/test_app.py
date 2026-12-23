@@ -382,6 +382,12 @@ def test_full_screen_can_be_left(window):
     assert not window.isFullScreen()
 
 
+def test_going_back_to_the_library_keeps_full_screen(window):
+    read(window, "Lanterns")
+    press(window, Key.Key_F, Key.Key_Backspace)
+    assert window.reader is None and window.isFullScreen() and window.shelf.leave.isVisible()
+
+
 def test_progress_is_kept(window, tmp_path):
     reader = read(window, "Paper Harbour", 1)
     press(window, Key.Key_Left)
@@ -494,3 +500,24 @@ def test_word_lookup_is_only_in_settings(window, tmp_path):
     dialog.show_words("That folder doesn’t hold Uyomi’s source code.")
     assert window.library["uyomi"] == ""
     dialog.done(QDialog.DialogCode.Accepted)
+
+
+def test_no_word_is_looked_up_under_a_panel(window, monkeypatch):
+    reader = read(window, "Paper Harbour")
+    monkeypatch.setattr(type(reader.words), "active", True)
+    monkeypatch.setattr(reader.words, "want", lambda pages: None)
+    page = reader.page
+    middle = QPointF(reader.canvas.rect_on(page, (.4, .4, .2, .2)).center())
+
+    def rests():
+        reader.canvas.pointer(middle)
+        return reader.words.rest.isActive()
+    assert rests()
+    reader.past_end()
+    assert not reader.words.rest.isActive() and not rests()
+    reader.end.hide()
+    assert rests()
+    reader.show_help()
+    assert not reader.words.rest.isActive() and not rests()
+    reader.close_panel()
+    assert rests()

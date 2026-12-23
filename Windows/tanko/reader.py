@@ -968,7 +968,13 @@ class Reader(QWidget):
         self.library.log(pages, min(time.monotonic() - self.turned, 180))
         self.turned = time.monotonic()
 
+    @property
+    def covered(self):
+        """Something lies over the page, so the pointer is not on its words."""
+        return self.panel is not None or self.end.isVisible()
+
     def past_end(self):
+        self.words.close()
         self.library.update(self.book, finished=True)
         for child in self.end.findChildren(QWidget):
             child.deleteLater()

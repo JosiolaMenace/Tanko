@@ -271,7 +271,7 @@ final class WordLookup: ObservableObject {
 
     /// `point` is on the canvas; `place` is the same point as fractions of a page, if it is over one.
     func moved(to point: CGPoint, place: (page: Int, at: CGPoint)?) {
-        guard active else { return }
+        guard active, model?.covered == false else { return }
         rest?.cancel()
         rest = nil
         if let shown {

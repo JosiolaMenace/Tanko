@@ -146,7 +146,7 @@ class WordLookup:
     # ------------------------------------------------------------ the pointer
     def moved(self, point, place):
         """`place` is the same point as (page, x, y) in fractions of a page, if it is over one."""
-        if not self.active:
+        if not self.active or self.reader.covered:
             return
         self.rest.stop()
         if self.shown:
