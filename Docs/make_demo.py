@@ -427,7 +427,7 @@ def cover(series, volume):
         shape(p, front, (0, 0), (W, 0), (W, 760), (0, 940))
         shape(p, accent, (0, 1000), (560, 916), (440, H), (0, H))
         circle(p, back, W * .72, 1240, 190)
-        cat(p, W * .5, 842, 420, INK, front)
+        cat(p, W * .5, 842, 420, PAPER if front == INK else INK, front)
     else:
         for i in range(9):
             circle(p, front if i % 2 else accent, W * .5, 980, 560 - i * 62)

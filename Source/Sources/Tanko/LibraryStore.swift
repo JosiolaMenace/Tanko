@@ -409,12 +409,14 @@ final class LibraryStore: ObservableObject {
 
     // MARK: Scanning
 
-    private struct Options { let corrections: Corrections, combine: Bool, preferred: [String] }
+    private struct Options { let corrections: Corrections, combine: Bool, preferred: [String], number: Int }
+    /// Raised at each correction, so that an older sort finishing late never undoes it.
+    private var sortNumber = 0
     private var options: Options {
         let defaults = UserDefaults.standard
         let mine = Locale.preferredLanguages.compactMap { Locale(identifier: $0).language.languageCode?.identifier }
         let preferred = defaults.string(forKey: "titleLanguage") == "original" ? ["ja", "ko", "zh"] + mine : mine + ["en"]
-        return Options(corrections: saved.corrections, combine: defaults.object(forKey: "combineWorks") as? Bool ?? true, preferred: preferred)
+        return Options(corrections: saved.corrections, combine: defaults.object(forKey: "combineWorks") as? Bool ?? true, preferred: preferred, number: sortNumber)
     }
 
     func rescan() {
@@ -447,6 +449,7 @@ final class LibraryStore: ObservableObject {
     }
 
     private func reorganise() {
+        sortNumber += 1
         let books = books, options = options, id = scanID
         Task.detached(priority: .userInitiated) {
             await self.organise(books, ProbeStore.shared.known(books).probes, options, id: id, problems: nil)
@@ -461,6 +464,10 @@ final class LibraryStore: ObservableObject {
                               combine: options.combine, preferred: options.preferred)
         await MainActor.run {
             guard id == self.scanID else { return }
+            guard options.number == self.sortNumber else {
+                if let problems { self.books = books; self.problems = problems; self.reorganise() }
+                return
+            }
             self.books = books
             self.bookIDs = Set(books.map(\.id))
             self.catalog = catalog

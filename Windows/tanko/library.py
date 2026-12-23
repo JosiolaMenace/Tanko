@@ -96,7 +96,7 @@ class Library(QObject):
         except (ValueError, OSError):
             self.probes = {}
         self.catalog, self.books, self.scanning, self.scanned, self.problems = works.Catalog(), [], False, False, []
-        self.scan_number, self.scanned_at = 0, 0
+        self.scan_number, self.sort_number, self.scanned_at = 0, 0, 0   # only the latest scan and the latest sort count
         self.saver = QTimer(self, singleShot=True, interval=500)
         self.saver.timeout.connect(self.save)
         self.rescan()
@@ -386,6 +386,7 @@ class Library(QObject):
 
     def rescan(self):
         self.scan_number += 1
+        sort = self.sort_number
         number, folders, files, options, probes = self.scan_number, list(self.saved["folders"]), list(self.saved["files"]), self._options(), dict(self.probes)
         self.scanning, self.scanned_at = True, now()
         self.scan_state.emit()
@@ -409,7 +410,11 @@ class Library(QObject):
         def done(result):
             if result and number == self.scan_number:
                 found, self.problems, keys, catalog = result
-                self._show(found, catalog)
+                if sort == self.sort_number:
+                    self._show(found, catalog)
+                else:   # corrected meanwhile
+                    self.books = found
+                    self.reorganise()
                 unread = [b for b in found if keys[b.id] not in probes]
                 if unread:   # looked at afterwards, so the library shows up immediately
                     run(lambda: {keys[b.id]: books.probe(b.id) for b in unread}, lambda more: self._probed(more, number, set(keys.values())))
@@ -423,10 +428,11 @@ class Library(QObject):
         self.reorganise()
 
     def reorganise(self):
-        found, options, number, probes = self.books, self._options(), self.scan_number, dict(self.probes)
+        self.sort_number += 1
+        found, options, number, probes = self.books, self._options(), self.sort_number, dict(self.probes)
 
         def done(catalog):
-            if catalog and number == self.scan_number:
+            if catalog and number == self.sort_number:
                 self._show(found, catalog)
         run(lambda: works.organise(found, {b.id: p for b in found if (p := probes.get(self._key(b)))}, **options), done)
 

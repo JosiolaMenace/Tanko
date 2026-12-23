@@ -46,3 +46,21 @@ jobs:
       - uses: actions/checkout@v7
       - run: swift build -c release && .build/release/TankoCheck
         working-directory: Source
+  uyomi-link:
+    if: github.event_name == 'workflow_dispatch'   # by hand: it depends on another project
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: JosiolaMenace/Uyomi
+          path: Uyomi
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: python -m pip install -r Windows/requirements.txt
+      - run: |
+          python -m venv Uyomi/.venv
+          Uyomi/.venv/Scripts/python -m pip install -e Uyomi
+      - run: python Windows/packaging/check_uyomi.py Uyomi

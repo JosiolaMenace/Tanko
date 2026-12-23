@@ -267,6 +267,26 @@ def test_corrections(window):
     dialog.reject()
 
 
+def test_the_latest_correction_wins(window, monkeypatch):
+    from tanko import works
+    library, real = window.library, works.organise
+    delays = iter((.4, 0))
+
+    def slow_first(*arguments, **options):
+        found = real(*arguments, **options)
+        time.sleep(next(delays, 0))
+        return found
+    monkeypatch.setattr(works, "organise", slow_first)
+    library.reorganise()
+    library.edit(work(window, "Lanterns"), "Lampions", [])
+    pause(700)
+    assert work(window, "Lampions")
+    library.rescan()
+    library.edit(work(window, "Lampions"), "Lanternes", [])
+    pause(500)
+    assert work(window, "Lanternes") and len(library.books) == 6
+
+
 def test_word_lookup_is_only_in_settings(window, tmp_path):
     reader = read(window, "Paper Harbour")
     assert not reader.words.offered and not reader.buttons["words"].isVisibleTo(reader.top)
