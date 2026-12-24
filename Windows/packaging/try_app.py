@@ -73,7 +73,10 @@ def probes():
 
 
 def states():
-    return json.loads((data / "library.json").read_text(encoding="utf-8")).get("states", {})
+    try:
+        return json.loads((data / "library.json").read_text(encoding="utf-8")).get("states", {})
+    except OSError:   # Windows refuses it while the app is replacing the file: look again
+        return {}
 
 
 run("library", done=lambda: len(probes()) == wanted)
