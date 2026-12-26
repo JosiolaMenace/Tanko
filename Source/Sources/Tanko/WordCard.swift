@@ -69,6 +69,7 @@ private struct WordCard: View {
     let shown: WordLookup.Shown
     let words: WordLookup
     @AppStorage("showKanji") private var showKanji = false
+    @AppStorage(Rarity.key) private var rarity = Rarity.scale
 
     var body: some View {
         let word = shown.word
@@ -77,12 +78,7 @@ private struct WordCard: View {
                 Text(word.term).font(.system(size: 25, weight: .heavy)).fixedSize(horizontal: false, vertical: true)
                 if !word.reading.isEmpty { Text(word.reading).font(.system(size: 15)).foregroundStyle(faint) }
                 Spacer(minLength: 0)
-                if let common = word.common {
-                    Text(word.commonLabel).font(.system(size: 10.5, weight: .bold)).lineLimit(1).fixedSize()
-                        .padding(.horizontal, 9).padding(.vertical, 3)
-                        .foregroundStyle(common < 2 ? Theme.ink : Theme.paper)
-                        .background { if common < 2 { Slanted().fill(Theme.paper) } else { Slanted().stroke(faint, lineWidth: 1) } }
-                }
+                RarityMark(word: word, style: rarity)
             }
             let notes = [word.original.isEmpty ? "" : word.original + (word.inflection.isEmpty ? "" : " · " + word.inflection), word.note].filter { !$0.isEmpty }
             if !notes.isEmpty { Text(notes.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(faint) }
@@ -173,6 +169,62 @@ private struct WordCard: View {
         case "error": return anki.message ?? "It couldn’t be added."
         case "duplicate": return "Already in Anki" + ((anki.source ?? "").isEmpty ? "." : " (\(anki.source!)).")
         default: return nil
+        }
+    }
+}
+
+/// How the card says how common a word is.
+enum Rarity: String, CaseIterable {
+    case scale = "From 1 to 10", rank = "Rank", word = "In words"
+    static let key = "rarity"
+}
+
+private struct RarityMark: View {
+    let word: Uyomi.Word, style: Rarity
+
+    var body: some View {
+        Group {
+            if style == .rank, let rank = word.rank {
+                badge("#" + rank.formatted(.number.locale(Locale(identifier: "en_US"))))
+            } else if style != .word, let level = word.rarity {
+                HStack(spacing: 7) {
+                    RarityScale(level: level).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
+                    HStack(alignment: .firstTextBaseline, spacing: 1) {
+                        Text("\(level)").font(.system(size: 15, weight: .heavy))
+                        Text("/10").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.paper.opacity(0.62))
+                    }
+                }
+            } else if word.common != nil {
+                badge(word.commonLabel)
+            }
+        }
+        .fixedSize()
+        .help(details)
+        .accessibilityElement(children: .ignore).accessibilityLabel(details)
+    }
+
+    private func badge(_ text: String) -> some View {
+        let solid = (word.common ?? 2) < 2
+        return Text(text).font(.system(size: 10.5, weight: .bold).monospacedDigit()).lineLimit(1)
+            .padding(.horizontal, 9).padding(.vertical, 3)
+            .foregroundStyle(solid ? Theme.ink : Theme.paper)
+            .background { if solid { Slanted().fill(Theme.paper) } else { Slanted().stroke(Theme.paper.opacity(0.62), lineWidth: 1) } }
+    }
+
+    private var details: String {
+        [word.commonLabel, word.rarity.map { "rarity \($0) out of 10" }, word.rank.map { "number \($0.formatted(.number.locale(Locale(identifier: "en_US")))) among the most used words" }]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// Ten small leaning panels that fill up, the last one in red.
+struct RarityScale: View {
+    let level: Int
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(1...10, id: \.self) { i in
+                Slanted().fill(i == level ? Theme.red : Theme.paper.opacity(i < level ? 1 : 0.24)).frame(width: 6, height: 12)
+            }
         }
     }
 }

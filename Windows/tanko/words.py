@@ -325,8 +325,8 @@ class Card(QFrame):
         head.setSpacing(10)
         reading = f" <span style='font-size:15px; font-weight:400; color:{faint}'>&nbsp;{escape(word['reading'])}</span>" if word["reading"] else ""
         head.addWidget(self.line_(escape(word["term"]) + reading, 25, theme.HEAVY), 1)
-        if word.get("common") is not None:
-            head.addWidget(Badge(word["commonLabel"], word["common"] < 2), 0, Qt.AlignmentFlag.AlignTop)
+        if mark := rarity_mark(word, words.library["rarity"]):
+            head.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
         self.box.addLayout(head)
         notes = [" · ".join(s for s in (word["original"], word["inflection"] if word["original"] else "") if s), word["note"]]
         if any(notes):
@@ -405,6 +405,46 @@ class Card(QFrame):
 
     def mousePressEvent(self, event):
         event.accept()
+
+
+def rarity_mark(word, style):
+    """How common the word is, the way chosen in the settings, or the nearest one that is known."""
+    common, level, rank = word.get("common"), word.get("rarity"), word.get("rank")
+    if style == "rank" and rank is not None:
+        mark = Badge(f"#{rank:,}", common is not None and common < 2)
+    elif style != "word" and level is not None:
+        mark = RarityScale(level)
+    elif common is not None:
+        mark = Badge(word["commonLabel"], common < 2)
+    else:
+        return None
+    known = [word.get("commonLabel"), level and f"rarity {level} out of 10", rank and f"number {rank:,} among the most used words"]
+    mark.setToolTip(" · ".join(k for k in known if k))
+    mark.setAccessibleName(mark.toolTip())
+    return mark
+
+
+class RarityScale(QWidget):
+    """Ten small leaning panels that fill up, the last one in red, and the number."""
+
+    def __init__(self, level):
+        super().__init__()
+        self.level = level
+        self.number = theme.QFontMetrics(font(15, theme.HEAVY)).horizontalAdvance(str(level))
+        self.setFixedSize(60 + 7 + self.number + 2 + theme.QFontMetrics(font(10.5, theme.SEMI)).horizontalAdvance("/10") + 1, 22)
+        self.setMouseTracking(True)
+
+    def paintEvent(self, _):
+        p = Painter(self)
+        for i in range(1, 11):
+            p.shape(theme.slanted(QRectF((i - 1) * 6, 5, 6, 12)), RED if i == self.level else PAPER if i < self.level else faded(PAPER, .24))
+        base = 17
+        p.setFont(font(15, theme.HEAVY))
+        p.setPen(PAPER)
+        p.drawText(67, base, str(self.level))
+        p.setFont(font(10.5, theme.SEMI))
+        p.setPen(faded(PAPER, .62))
+        p.drawText(67 + self.number + 2, base, "/10")
 
 
 class Badge(QWidget):

@@ -240,12 +240,15 @@ class SettingsDialog(Dialog):
         row.addWidget(InkButton("Done", self.accept))
         self.box.addLayout(row)
 
-    def choice(self, name, setting, choices):
+    def choice(self, name, setting, choices, into=None):
         box, row = Choice(choices, self.library[setting], lambda value: self.library.set(setting, value)), QHBoxLayout()
+        holder = QWidget()   # so that the row can be taken away as one widget
+        holder.setLayout(row)
+        row.setContentsMargins(0, 0, 0, 0)
         box.setAccessibleName(name)
         row.addWidget(text(name), 1)
         row.addWidget(box)
-        self.box.addLayout(row)
+        (into or self.box).addWidget(holder)
 
     def switch(self, name, setting, into=None):
         (into or self.box).addWidget(Switch(name, self.library[setting], lambda on: self.library.set(setting, on)))
@@ -257,6 +260,9 @@ class SettingsDialog(Dialog):
                 item.widget().deleteLater()
         if folder := self.library["uyomi"]:
             self.switch("Look up words under the pointer", "lookup", self.words)
+            self.choice("Word rarity", "rarity", [("From 1 to 10", "scale"), ("Rank", "rank"), ("In words", "word")], self.words)
+            self.words.addWidget(text("From 1, among the most common words, to 10, very rare. The rank is the word’s place among the most used: "
+                                      "#1 is the most common.", 11.5, opacity=.62))
             self.words.addWidget(text(f"Uses the dictionaries, settings and Anki deck of Uyomi, in {folder}. For books in Japanese.", 11.5, opacity=.62))
             self.words.addWidget(InkButton("Disconnect", lambda: self.connect_to(""), outlined=True))
         else:

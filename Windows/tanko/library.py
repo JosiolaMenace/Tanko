@@ -15,7 +15,7 @@ from . import books, metadata, names, works
 
 MODES = ("single", "double", "strip")
 DEFAULTS = {"mode": "double", "backdrop": "Black", "turn": "slide", "full_screen": False, "titles": "mine", "combine": True, "grouping": "Series",
-            "sorting": "Title", "filter": "Everything", "uyomi": "", "lookup": True, "show_kanji": False, "geometry": ""}
+            "sorting": "Title", "filter": "Everything", "uyomi": "", "lookup": True, "rarity": "scale", "show_kanji": False, "geometry": ""}
 
 
 def home(kind="APPDATA"):

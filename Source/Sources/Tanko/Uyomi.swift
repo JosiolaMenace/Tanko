@@ -27,6 +27,8 @@ final class Uyomi: ObservableObject {
         struct Other: Decodable { var index: Int, label: String }
         var card: Int, term: String, reading: String, original: String, inflection: String, note: String
         var common: Int?, commonLabel: String
+        /// 1, among the most common words, to 10, very rare; and its place among the words most used.
+        var rarity: Int?, rank: Int?
         var senses: [String], more: Int, second: String, example: Example?
         var others: [Other], kanji: [Kanji], audio: Bool
         /// Fractions of the page, one box a character: x, y, width, height.
