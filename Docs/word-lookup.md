@@ -16,8 +16,8 @@ Uyomi in the settings; without it, nothing in Tankō mentions it again.
 2. In Tankō, open **Settings › Word lookup**, click **Connect…** and choose Uyomi's folder.
 3. Open a book in Japanese and rest the pointer on a word.
 
-The card says how rare the word is, from 1 (among the most common) to 10 (very rare). In **Settings › Word rarity**, you
-can choose its exact **rank** instead (#569 is the 569th most used word), or plain **words** such as *common* or *rare*.
+A bar says how common the word is: full for the most common words, the ones worth learning first, and nearly empty for
+rare ones. In **Settings › Word frequency**, you can choose its exact **rank** instead (#569 is the 569th most used word), or plain **words** such as *common* or *rare*.
 When the rank isn't known, the card shows the nearest thing it knows.
 
 **U** turns the lookup on and off, and **A** adds the word to Anki with its sentence. The card uses Uyomi's language,

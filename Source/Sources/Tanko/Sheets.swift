@@ -269,7 +269,7 @@ struct SettingsSheet: View {
     @AppStorage(PageTurn.key) private var pageTurn = PageTurn.slide
     @AppStorage("combineWorks") private var combine = true
     @AppStorage("hoverLookup") private var lookup = true
-    @AppStorage(Rarity.key) private var rarity = Rarity.scale
+    @AppStorage(Frequency.key) private var frequency = Frequency.bar
     @ObservedObject private var uyomi = Uyomi.shared
     @State private var problem: String?
     @AppStorage("titleLanguage") private var titles = "mine"
@@ -293,8 +293,8 @@ struct SettingsSheet: View {
             section("Word lookup") {
                 if let folder = uyomi.folder {
                     row("Look up words under the pointer") { Toggle("Look up words under the pointer", isOn: $lookup) }
-                    row("Word rarity") { Picker("Word rarity", selection: $rarity) { ForEach(Rarity.allCases, id: \.self) { Text($0.rawValue) } } }
-                    Text("From 1, among the most common words, to 10, very rare. The rank is the word’s place among the most used: #1 is the most common.")
+                    row("Word frequency") { Picker("Word frequency", selection: $frequency) { ForEach(Frequency.allCases, id: \.self) { Text($0.rawValue) } } }
+                    Text("The bar is full for the most common words and nearly empty for rare ones. The rank is the word’s place among the most used: #1 is the most common.")
                         .font(.system(size: 11)).foregroundStyle(Theme.secondary).fixedSize(horizontal: false, vertical: true)
                     HStack(alignment: .firstTextBaseline) {
                         Text("Uses the dictionaries, settings and Anki deck of Uyomi, in \((folder.path as NSString).abbreviatingWithTildeInPath). For books in Japanese.")

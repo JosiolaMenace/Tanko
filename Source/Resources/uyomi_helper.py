@@ -127,17 +127,17 @@ def kanji_rows(use, term, reading):
             for c in kanji_chars(term) if c in entries]
 
 
-# The scale of Uyomi's own option, kept here so that it works with every version of Uyomi: rank up to which a word is
-# 1, 2, 3… and, for a word no frequency dictionary knows, its JLPT level.
-RARITY_RANKS = (500, 1000, 2000, 4000, 8000, 15000, 25000, 50000, 100000)
-JLPT_RARITY = {5: 2, 4: 3, 3: 4, 2: 5, 1: 6}
+# The bar of Uyomi's card, kept here so that it works with every version of Uyomi: rank up to which a word fills 10
+# marks, 9, 8… and, for a word no frequency dictionary knows, its JLPT level.
+BAR_RANKS = (500, 1000, 2000, 4000, 8000, 15000, 25000, 50000, 100000)
+JLPT_BAR = {5: 9, 4: 8, 3: 7, 2: 6, 1: 5}
 
 
-def rarity(rank, jlpt, news):
-    """From 1, among the most common words, to 10, very rare. None when nothing is known."""
+def frequency(rank, jlpt, news):
+    """From 10, among the most common words, to 1, very rare. None when nothing is known."""
     if rank is not None:
-        return 1 + sum(rank > limit for limit in RARITY_RANKS)
-    return JLPT_RARITY.get(jlpt, 5 if news else None)
+        return 10 - sum(rank > limit for limit in BAR_RANKS)
+    return JLPT_BAR.get(jlpt, 6 if news else None)
 
 
 def card(use, page, hit, text, entries, index):
@@ -177,7 +177,7 @@ def card(use, page, hit, text, entries, index):
         "original": original if original != term else "", "inflection": inflection_text(rules) if rules else "",
         "note": tr("usually kana") if reading and reading != term and main and main[0].usually_kana else "",
         "common": common, "commonLabel": tr(COMMONNESS[common][1]) if common is not None else "",
-        "rarity": rarity(*known), "rank": known[0],
+        "frequency": frequency(*known), "rank": known[0],
         "senses": ["; ".join(s.glosses[:MAX_GLOSSES]) + ("; …" if len(s.glosses) > MAX_GLOSSES else "")
                    for s in main[:use.s.card_senses]],
         "more": max(len(main) - use.s.card_senses, 0), "second": " · ".join(glosses[:MAX_SECOND]),

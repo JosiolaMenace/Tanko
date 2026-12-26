@@ -20,7 +20,7 @@ from tanko import library as library_module
 from tanko import theme
 from tanko.app import DuplicatesDialog, EditDialog, SettingsDialog, StatisticsDialog, Window
 from tanko.library import Library
-from tanko.words import rarity_mark
+from tanko.words import frequency_mark
 
 Key = Qt.Key
 
@@ -525,24 +525,24 @@ def test_no_word_is_looked_up_under_a_panel(window, monkeypatch):
     assert rests()
 
 
-def test_rarity_is_shown_as_chosen(window):
-    word = {"common": 2, "commonLabel": "uncommon", "rarity": 6, "rank": 12345}
-    assert rarity_mark(word, "scale").level == 6
-    assert rarity_mark(word, "rank").text == "#12,345"
-    assert rarity_mark(word, "word").text == "uncommon"
-    assert "rarity 6 out of 10" in rarity_mark(word, "word").toolTip()
+def test_frequency_is_shown_as_chosen(window):
+    word = {"common": 2, "commonLabel": "uncommon", "frequency": 5, "rank": 12345}
+    assert frequency_mark(word, "scale").level == 5
+    assert frequency_mark(word, "rank").text == "#12,345"
+    assert frequency_mark(word, "word").text == "uncommon"
+    assert "frequency 5 out of 10" in frequency_mark(word, "word").toolTip()
     unranked = {**word, "rank": None}   # a word known by its JLPT level only
-    assert rarity_mark(unranked, "rank").level == 6
-    assert rarity_mark({"common": None, "commonLabel": "", "rarity": None, "rank": None}, "scale") is None
+    assert frequency_mark(unranked, "rank").level == 5
+    assert frequency_mark({"common": None, "commonLabel": "", "frequency": None, "rank": None}, "scale") is None
     assert window.library["rarity"] == "scale"
 
 
-def test_rarity_goes_from_1_to_10():
+def test_the_bar_is_full_for_common_words():
     """The helper runs with Uyomi's Python: only its scale is read here."""
     source = (Path(__file__).parents[2] / "Source" / "Resources" / "uyomi_helper.py").read_text(encoding="utf-8")
     scale = {}
-    exec(source[source.index("RARITY_RANKS"):source.index("def card(")], scale)
+    exec(source[source.index("BAR_RANKS"):source.index("def card(")], scale)
     ranks = (1, 500, 501, 1000, 1001, 2000, 2001, 4000, 4001, 8000, 8001, 15000, 15001, 25000, 25001, 50000, 50001, 100000, 100001)
-    assert [scale["rarity"](r, None, False) for r in ranks] == [1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10]
-    assert [scale["rarity"](None, n, False) for n in (5, 4, 3, 2, 1)] == [2, 3, 4, 5, 6]
-    assert scale["rarity"](None, None, True) == 5 and scale["rarity"](None, None, False) is None
+    assert [scale["frequency"](r, None, False) for r in ranks] == [10, 10, 9, 9, 8, 8, 7, 7, 6, 6, 5, 5, 4, 4, 3, 3, 2, 2, 1]
+    assert [scale["frequency"](None, n, False) for n in (5, 4, 3, 2, 1)] == [9, 8, 7, 6, 5]
+    assert scale["frequency"](None, None, True) == 6 and scale["frequency"](None, None, False) is None

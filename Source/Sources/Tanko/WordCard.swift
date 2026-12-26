@@ -69,7 +69,7 @@ private struct WordCard: View {
     let shown: WordLookup.Shown
     let words: WordLookup
     @AppStorage("showKanji") private var showKanji = false
-    @AppStorage(Rarity.key) private var rarity = Rarity.scale
+    @AppStorage(Frequency.key) private var frequency = Frequency.bar
 
     var body: some View {
         let word = shown.word
@@ -78,7 +78,7 @@ private struct WordCard: View {
                 Text(word.term).font(.system(size: 25, weight: .heavy)).fixedSize(horizontal: false, vertical: true)
                 if !word.reading.isEmpty { Text(word.reading).font(.system(size: 15)).foregroundStyle(faint) }
                 Spacer(minLength: 0)
-                RarityMark(word: word, style: rarity)
+                FrequencyMark(word: word, style: frequency)
             }
             let notes = [word.original.isEmpty ? "" : word.original + (word.inflection.isEmpty ? "" : " · " + word.inflection), word.note].filter { !$0.isEmpty }
             if !notes.isEmpty { Text(notes.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(faint) }
@@ -174,25 +174,22 @@ private struct WordCard: View {
 }
 
 /// How the card says how common a word is.
-enum Rarity: String, CaseIterable {
-    case scale = "From 1 to 10", rank = "Rank", word = "In words"
-    static let key = "rarity"
+enum Frequency: String, CaseIterable {
+    case bar = "Bar", rank = "Rank", word = "In words"
+    static let key = "rarity"   // its first name: choices already made stay
 }
 
-private struct RarityMark: View {
-    let word: Uyomi.Word, style: Rarity
+private struct FrequencyMark: View {
+    let word: Uyomi.Word, style: Frequency
 
     var body: some View {
         Group {
             if style == .rank, let rank = word.rank {
                 badge("#" + rank.formatted(.number.locale(Locale(identifier: "en_US"))))
-            } else if style != .word, let level = word.rarity {
-                HStack(spacing: 7) {
-                    RarityScale(level: level).alignmentGuide(.firstTextBaseline) { $0[.bottom] }
-                    HStack(alignment: .firstTextBaseline, spacing: 1) {
-                        Text("\(level)").font(.system(size: 15, weight: .heavy))
-                        Text("/10").font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.paper.opacity(0.62))
-                    }
+            } else if style != .word, let level = word.frequency {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(word.commonLabel).font(.system(size: 11.5)).foregroundStyle(Theme.paper.opacity(0.62))
+                    FrequencyBar(level: level).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
                 }
             } else if word.common != nil {
                 badge(word.commonLabel)
@@ -212,13 +209,13 @@ private struct RarityMark: View {
     }
 
     private var details: String {
-        [word.commonLabel, word.rarity.map { "rarity \($0) out of 10" }, word.rank.map { "number \($0.formatted(.number.locale(Locale(identifier: "en_US")))) among the most used words" }]
+        [word.commonLabel, word.frequency.map { "frequency \($0) out of 10" }, word.rank.map { "number \($0.formatted(.number.locale(Locale(identifier: "en_US")))) among the most used words" }]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
-/// Ten small leaning panels that fill up, the last one in red.
-struct RarityScale: View {
+/// Ten small leaning panels, all filled for the most common words, a single one for the rarest. The last one is red.
+struct FrequencyBar: View {
     let level: Int
     var body: some View {
         HStack(spacing: 0) {

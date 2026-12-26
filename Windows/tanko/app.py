@@ -260,8 +260,8 @@ class SettingsDialog(Dialog):
                 item.widget().deleteLater()
         if folder := self.library["uyomi"]:
             self.switch("Look up words under the pointer", "lookup", self.words)
-            self.choice("Word rarity", "rarity", [("From 1 to 10", "scale"), ("Rank", "rank"), ("In words", "word")], self.words)
-            self.words.addWidget(text("From 1, among the most common words, to 10, very rare. The rank is the word’s place among the most used: "
+            self.choice("Word frequency", "rarity", [("Bar", "scale"), ("Rank", "rank"), ("In words", "word")], self.words)
+            self.words.addWidget(text("The bar is full for the most common words and nearly empty for rare ones. The rank is the word’s place among the most used: "
                                       "#1 is the most common.", 11.5, opacity=.62))
             self.words.addWidget(text(f"Uses the dictionaries, settings and Anki deck of Uyomi, in {folder}. For books in Japanese.", 11.5, opacity=.62))
             self.words.addWidget(InkButton("Disconnect", lambda: self.connect_to(""), outlined=True))

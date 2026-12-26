@@ -325,7 +325,7 @@ class Card(QFrame):
         head.setSpacing(10)
         reading = f" <span style='font-size:15px; font-weight:400; color:{faint}'>&nbsp;{escape(word['reading'])}</span>" if word["reading"] else ""
         head.addWidget(self.line_(escape(word["term"]) + reading, 25, theme.HEAVY), 1)
-        if mark := rarity_mark(word, words.library["rarity"]):
+        if mark := frequency_mark(word, words.library["rarity"]):
             head.addWidget(mark, 0, Qt.AlignmentFlag.AlignTop)
         self.box.addLayout(head)
         notes = [" · ".join(s for s in (word["original"], word["inflection"] if word["original"] else "") if s), word["note"]]
@@ -407,44 +407,41 @@ class Card(QFrame):
         event.accept()
 
 
-def rarity_mark(word, style):
+def frequency_mark(word, style):
     """How common the word is, the way chosen in the settings, or the nearest one that is known."""
-    common, level, rank = word.get("common"), word.get("rarity"), word.get("rank")
+    common, level, rank = word.get("common"), word.get("frequency"), word.get("rank")
     if style == "rank" and rank is not None:
         mark = Badge(f"#{rank:,}", common is not None and common < 2)
     elif style != "word" and level is not None:
-        mark = RarityScale(level)
+        mark = FrequencyBar(level, word.get("commonLabel") or "")
     elif common is not None:
         mark = Badge(word["commonLabel"], common < 2)
     else:
         return None
-    known = [word.get("commonLabel"), level and f"rarity {level} out of 10", rank and f"number {rank:,} among the most used words"]
+    known = [word.get("commonLabel"), level and f"frequency {level} out of 10", rank and f"number {rank:,} among the most used words"]
     mark.setToolTip(" · ".join(k for k in known if k))
     mark.setAccessibleName(mark.toolTip())
     return mark
 
 
-class RarityScale(QWidget):
-    """Ten small leaning panels that fill up, the last one in red, and the number."""
+class FrequencyBar(QWidget):
+    """Ten small leaning panels, all filled for the most common words, a single one for the rarest, with its word beside.
+    The last one is red."""
 
-    def __init__(self, level):
+    def __init__(self, level, label):
         super().__init__()
-        self.level = level
-        self.number = theme.QFontMetrics(font(15, theme.HEAVY)).horizontalAdvance(str(level))
-        self.setFixedSize(60 + 7 + self.number + 2 + theme.QFontMetrics(font(10.5, theme.SEMI)).horizontalAdvance("/10") + 1, 22)
+        self.level, self.label = level, label
+        self.start = theme.QFontMetrics(font(11.5)).horizontalAdvance(label) + 9 if label else 0
+        self.setFixedSize(self.start + 61, 22)
         self.setMouseTracking(True)
 
     def paintEvent(self, _):
         p = Painter(self)
         for i in range(1, 11):
-            p.shape(theme.slanted(QRectF((i - 1) * 6, 5, 6, 12)), RED if i == self.level else PAPER if i < self.level else faded(PAPER, .24))
-        base = 17
-        p.setFont(font(15, theme.HEAVY))
-        p.setPen(PAPER)
-        p.drawText(67, base, str(self.level))
-        p.setFont(font(10.5, theme.SEMI))
+            p.shape(theme.slanted(QRectF(self.start + (i - 1) * 6, 5, 6, 12)), RED if i == self.level else PAPER if i < self.level else faded(PAPER, .24))
+        p.setFont(font(11.5))
         p.setPen(faded(PAPER, .62))
-        p.drawText(67 + self.number + 2, base, "/10")
+        p.drawText(0, 16, self.label)
 
 
 class Badge(QWidget):
