@@ -2,7 +2,7 @@
 ; Installs for the current user only, without administrator rights. Uninstalling keeps the reading progress (%APPDATA%\Tanko).
 
 #ifndef AppVersion
-  #define AppVersion "2.4.1"
+  #define AppVersion "2.5.0"
 #endif
 
 [Setup]
