@@ -5,7 +5,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 ICON="${ICON:-9-Gutters}"
-VERSION=2.5.0
+VERSION=2.5.1
 swift build -c release
 BINARY=.build/release/Tanko
 mkdir -p build
@@ -35,7 +35,7 @@ cat > "$APP/Contents/Info.plist" <<P
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleVersion</key><string>10</string>
+  <key>CFBundleVersion</key><string>11</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.books</string>
   <key>NSHumanReadableCopyright</key><string>Copyright © 2026 JosiolaMenace. GNU GPL v3.0 or later.</string>

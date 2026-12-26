@@ -298,7 +298,7 @@ portable zip and, with [Inno Setup](https://jrsoftware.org/isinfo.php), the inst
 | `Windows/tests`, `Windows/packaging` | Windows: tests and installer |
 | `Docs` | The word lookup page, this page's pictures, and the script that drew their books |
 
-GitHub tests every change on both systems. A tag such as `v2.5.0` prepares a release.
+GitHub tests every change on both systems. A tag such as `v2.5.1` prepares a release.
 
 ## In other languages
 
