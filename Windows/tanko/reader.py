@@ -1,8 +1,9 @@
 """One open book: its pages, how they are laid out, and everything the mouse, touchpad and keyboard do there."""
+import math
 import sys
 import time
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QObject, QPoint, QPointF, QRect, QRectF, QSize, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QInputDialog, QLabel, QMenu, QScrollArea, QSizePolicy, QVBoxLayout, QWidget
 
@@ -17,6 +18,7 @@ from .words import WordLookup
 BACKDROPS = {"Black": "#000000", "Ink": "#17161A", "Grey": "#6E6C68", "Paper": "#FBF6EA"}
 SWIPE = 360        # how far two fingers travel before the page turns: a clear swipe, not a nudge (a wheel notch is 120)
 CLICK_EDGE = 0.15  # the share of the width, on each side, where a click turns the page
+LARGEST = 40_000_000  # pixels: the biggest scaled copy of a page that is kept
 KEY = Qt.Key
 
 
@@ -79,6 +81,40 @@ def calm():
     return not on.value
 
 
+class Glide(QObject):
+    """A number eased from one value to another, a step for every refresh of the screen. Qt's own animations step every
+    16 ms, which stutters on 120 and 144 Hz screens."""
+    valueChanged, finished = Signal(float), Signal()
+
+    def __init__(self, widget):
+        super().__init__(widget)
+        self.widget = widget
+        self.timer = QTimer(self, timerType=Qt.TimerType.PreciseTimer)
+        self.timer.timeout.connect(self._step)
+
+    def start(self, begin, end, duration, curve=QEasingCurve.Type.Linear):
+        self.begin, self.end, self.duration, self.curve, self.since = begin, end, duration / 1000, QEasingCurve(curve), None
+        handle = self.widget.window().windowHandle()   # not widget.screen(): that call can hang PySide here
+        rate = (handle.screen() if handle else QGuiApplication.primaryScreen()).refreshRate()
+        self.timer.start(max(int(1000 / max(rate, 60)), 4))
+
+    def stop(self):
+        self.timer.stop()
+
+    def running(self):
+        return self.timer.isActive()
+
+    def _step(self):
+        t = time.perf_counter()   # time.monotonic() only moves every 16 ms on Windows
+        if self.since is None:   # counted from the first step, so that slow work before it doesn't swallow the start
+            self.since = t - self.timer.interval() / 1000
+        done = min((t - self.since) / self.duration, 1)
+        self.valueChanged.emit(self.begin + (self.end - self.begin) * self.curve.valueForProgress(done))
+        if done == 1:
+            self.timer.stop()
+            self.finished.emit()
+
+
 class TurnHint:
     """A tab that comes out of the edge the next page will come from, and fills with red. Once it is full, letting go
     turns the page."""
@@ -86,7 +122,7 @@ class TurnHint:
 
     def __init__(self, canvas):
         self.canvas, self.progress, self.side, self.opacity = canvas, 0.0, "right", 1.0
-        self.leaving = QVariantAnimation(canvas, startValue=1.0, endValue=0.0, duration=180)
+        self.leaving = Glide(canvas)
         self.leaving.valueChanged.connect(self._fade)
         self.leaving.finished.connect(self._gone)
 
@@ -96,8 +132,8 @@ class TurnHint:
         self.canvas.update()
 
     def hide(self):
-        if self.progress and self.leaving.state() != QVariantAnimation.State.Running:
-            self.leaving.start()
+        if self.progress and not self.leaving.running():
+            self.leaving.start(1.0, 0.0, 180)
 
     def _fade(self, value):
         self.opacity = value
@@ -145,10 +181,11 @@ class Canvas(QWidget):
         self.swipe, self.swipe_time, self.swipe_turned, self.swipe_scrolled, self.pan_time = QPointF(), 0.0, False, False, 0.0
         self.wheel_time = 0.0
         self.hint, self.before, self.moved, self.turn_time, self.vertical = TurnHint(self), None, 1.0, 0.0, False
-        self.turning = QVariantAnimation(self, startValue=0.0, endValue=1.0)
-        self.turning.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.turning = Glide(self)
         self.turning.valueChanged.connect(self._turning)
         self.turning.finished.connect(self._turned)
+        self.ahead = QTimer(self, singleShot=True, interval=60)   # once things are quiet, the pages one turn away are scaled
+        self.ahead.timeout.connect(self._scale_ahead)
         self.touchpad = touchpad()
         self.touchpad.landed.connect(self._landed)
         self.touchpad.lifted.connect(self.release)
@@ -174,23 +211,29 @@ class Canvas(QWidget):
                 y += tall
             self.size_ = max(w, width), max(h, y)
             return
-        pages = r.current[::-1] if r.prefs["rtl"] else r.current
+        self.frames, self.parts, self.size_ = self._lay_out(r.current)
+
+    def _lay_out(self, spread):
+        """Where the pages of a spread go: their frames, the part of each that is shown, and the size of it all."""
+        r, w, h, frames, parts = self.reader, self.width(), self.height(), {}, {}
+        pages = spread[::-1] if r.prefs["rtl"] else spread
         if r.prefs["crop"] and all(p in r.loader.content for p in pages):   # facing pages keep the same height, so their art lines up
             found = [r.loader.content[p] for p in pages]
             top, bottom = min(c[1] for c in found), max(c[3] for c in found)
-            self.parts = {p: (c[0], top, c[2], bottom) for p, c in zip(pages, found)}
+            parts = {p: (c[0], top, c[2], bottom) for p, c in zip(pages, found)}
 
         def aspect(p):
-            left, top, right, bottom = self.parts.get(p, (0, 0, 1, 1))
+            left, top, right, bottom = parts.get(p, (0, 0, 1, 1))
             return r.sizes[p][0] * (right - left) / (r.sizes[p][1] * (bottom - top))
         aspects = [aspect(p) for p in pages]
         total = sum(aspects)
         tall = (w / total if r.prefs["fit_width"] else min(h, w / total)) * r.zoom
-        self.size_ = max(w, tall * total), max(h, tall)
-        x, y = (self.size_[0] - tall * total) / 2, round((self.size_[1] - tall) / 2)
+        size = max(w, tall * total), max(h, tall)
+        x, y = (size[0] - tall * total) / 2, round((size[1] - tall) / 2)
         for page, a in zip(pages, aspects):
-            self.frames[page] = QRectF(round(x), y, round(x + tall * a) - round(x), round(tall))   # whole pixels: no seam in a spread
+            frames[page] = QRectF(round(x), y, round(x + tall * a) - round(x), round(tall))   # whole pixels: no seam in a spread
             x += tall * a
+        return frames, parts, size
 
     def move_to(self, x, y):
         before = QPointF(self.at)
@@ -276,27 +319,64 @@ class Canvas(QWidget):
                 i = r.spread
                 want = [p for j in (i, i + 1, i - 1, i + 2) if 0 <= j < len(r.spreads) for p in r.spreads[j]]
             r.loader.want(want)
-            self.scaled = {k: v for k, v in self.scaled.items() if k in shown}
+            keep = set(shown).union(want if not r.strip else ())
+            self.scaled = {k: v for k, v in self.scaled.items() if k in keep}
+            self.ahead.start()
             r.words.want(shown + [p for p in range(max(shown, default=0) + 1, max(shown, default=0) + 5) if p < len(r.sizes)])
             r.text.want(shown + [p for p in range(max(shown, default=0) + 1, max(shown, default=0) + 3) if p < len(r.sizes)])
         self.update()
 
     # ------------------------------------------------------------ drawing
-    def _picture(self, page, frame):
+    def _scale_ahead(self):
+        """So that the first frame of a turn has nothing left to resample."""
+        r = self.reader
+        if r.closed or r.strip or not r.loader:
+            return
+        if self.turning.running():
+            return self.ahead.start()
+        for i in (r.spread + 1, r.spread - 1):
+            if not 0 <= i < len(r.spreads):
+                continue
+            frames, parts, _ = self._lay_out(r.spreads[i])
+            for page, frame in frames.items():
+                key = self._key(frame, parts.get(page, (0, 0, 1, 1)))
+                if page in r.loader.images and (page not in self.scaled or self.scaled[page][0] != key) and key[0].width() * key[0].height() <= LARGEST:
+                    self._picture(page, frame, parts)
+                    return self.ahead.start()   # one page at a time, input in between
+
+    def _key(self, frame, part):
+        width = self._pixel(frame.x() + frame.width()) - self._pixel(frame.x())   # from edge to edge, so neighbours meet
+        height = self._pixel(frame.y() + frame.height()) - self._pixel(frame.y())
+        return QSize(max(width, 1), max(height, 1)), part
+
+    def _pixel(self, value):
+        """The screen pixel nearest to a point: they differ at 125 or 150 % scaling."""
+        return math.floor(value * self.devicePixelRatioF() + .5)
+
+    def _snap(self, value):
+        return self._pixel(value) / self.devicePixelRatioF()
+
+    def _corner(self, frame):
+        """Where a page's picture goes. Page and scroll position are rounded apart, so facing pages move as one."""
+        ratio = self.devicePixelRatioF()
+        return QPointF((self._pixel(frame.x()) - self._pixel(self.at.x())) / ratio, (self._pixel(frame.y()) - self._pixel(self.at.y())) / ratio)
+
+    def _picture(self, page, frame, parts=None):
         """The page at exactly the size it is shown, so text stays crisp for reading and text recognition."""
-        image, ratio = self.reader.loader.images.get(page), self.devicePixelRatioF()
+        image = self.reader.loader.images.get(page)
         if image is None:
             return None
-        left, top, right, bottom = self.parts.get(page, (0, 0, 1, 1))
-        size = QSize(max(round(frame.width() * ratio), 1), max(round(frame.height() * ratio), 1))
-        key = size, (left, top, right, bottom)
+        key = self._key(frame, (self.parts if parts is None else parts).get(page, (0, 0, 1, 1)))
+        size, (left, top, right, bottom) = key
         if page not in self.scaled or self.scaled[page][0] != key:
             source = image
             if (left, top, right, bottom) != (0, 0, 1, 1):
                 source = image.copy(QRect(round(left * image.width()), round(top * image.height()), round((right - left) * image.width()), round((bottom - top) * image.height())))
-            if size.width() * size.height() > 40_000_000:   # zoomed far in: drawn straight from the page
+            if size.width() * size.height() > LARGEST:   # zoomed far in: drawn straight from the page
                 return None
-            self.scaled[page] = key, QPixmap.fromImage(source.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            pixmap = QPixmap.fromImage(source.scaled(size, Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation))
+            pixmap.setDevicePixelRatio(self.devicePixelRatioF())   # copied to the screen as it is, not resampled at every frame
+            self.scaled[page] = key, pixmap
         return self.scaled[page][1]
 
     def side(self, delta, vertical):
@@ -318,8 +398,7 @@ class Canvas(QWidget):
         self.before = self.grab()
         self.from_ = None if style == "fade" or calm() else self.side(delta, self.vertical)
         self.moved = 0.0
-        self.turning.setDuration(280 if self.from_ else 220)
-        self.turning.start()
+        self.turning.start(0.0, 1.0, 280 if self.from_ else 220, QEasingCurve.Type.OutCubic)
 
     def _turning(self, value):
         self.moved = value
@@ -341,8 +420,8 @@ class Canvas(QWidget):
             p.setOpacity(1)
         else:
             x, y = {"right": (1, 0), "left": (-1, 0), "bottom": (0, 1), "top": (0, -1)}[self.from_]
-            left, top = round(x * self.width() * (1 - self.moved)), round(y * self.height() * (1 - self.moved))
-            p.drawPixmap(left - x * self.width(), top - y * self.height(), self.before)
+            left, top = self._snap(x * self.width() * (1 - self.moved)), self._snap(y * self.height() * (1 - self.moved))
+            p.drawPixmap(QPointF(left - x * self.width(), top - y * self.height()), self.before)
             p.translate(left, top)
             self._paint(p)
             p.resetTransform()
@@ -361,7 +440,7 @@ class Canvas(QWidget):
             place = frame.translated(-self.at)
             picture = self._picture(page, frame)
             if picture:
-                p.drawPixmap(place, picture, QRectF(picture.rect()))
+                p.drawPixmap(self._corner(frame), picture)
             elif image := r.loader.images.get(page):
                 left, top, right, bottom = self.parts.get(page, (0, 0, 1, 1))
                 p.drawImage(place, image, QRectF(left * image.width(), top * image.height(), (right - left) * image.width(), (bottom - top) * image.height()))
@@ -418,6 +497,10 @@ class Canvas(QWidget):
         notch = event.phase() == Qt.ScrollPhase.NoScrollPhase and not (dx % 120 or dy % 120) and t - self.swipe_time > .18 \
             and not self.touchpad.holding
         if notch:
+            if r.library["wheel"] == "zoom" and not r.strip:   # a long strip is read by scrolling it
+                if dy and not r.end.isVisible():
+                    r.set_zoom(r.zoom * 1.0015 ** dy, event.position())
+                return
             if self.can_move(dx, dy):
                 self.move_to(self.at.x() - dx * .8, self.at.y() - dy * .8)
                 self.wheel_time = t   # a short pause at the edge before the wheel starts turning pages
@@ -715,7 +798,7 @@ class Reader(QWidget):
         self.canvas = Canvas(self)
         self._build()
         self.hiding = QTimer(self, singleShot=True, interval=500)
-        self.hiding.timeout.connect(lambda: self.show_controls(False))
+        self.hiding.timeout.connect(self._hide_controls)
         self.toasting = QTimer(self, singleShot=True, interval=1100)
         self.toasting.timeout.connect(self.toast.hide)
         self.message = paper("Opening…", 14, theme.SEMI)
@@ -728,7 +811,7 @@ class Reader(QWidget):
     def _build(self):
         self.top, self.bottom = Bar(self, True), Bar(self, False)
         self.controls, self.out = True, 1.0   # whether the bars are wanted, and how far out they are
-        self.gliding = QVariantAnimation(self)
+        self.gliding = Glide(self)
         self.gliding.valueChanged.connect(self._glide)
         self.gliding.finished.connect(self._glided)
         name = paper(self.title, 14, theme.BOLD)
@@ -832,6 +915,12 @@ class Reader(QWidget):
         elif self.controls and not self.pinned and not self.hiding.isActive():
             self.hiding.start()
 
+    def _hide_controls(self):
+        if self.top.underMouse() or self.bottom.underMouse():   # resting on a bar is using it: look again later
+            self.hiding.start(500)
+        else:
+            self.show_controls(False)
+
     def show_controls(self, on):
         """The bars glide in from their edge, and leave a little more slowly."""
         if self.closed or on == self.controls:
@@ -847,11 +936,7 @@ class Reader(QWidget):
             self._place_bars()
             self._glided()
             return
-        self.gliding.setStartValue(self.out)
-        self.gliding.setEndValue(float(on))
-        self.gliding.setDuration(240 if on else 320)
-        self.gliding.setEasingCurve(QEasingCurve.Type.OutCubic if on else QEasingCurve.Type.InOutCubic)
-        self.gliding.start()
+        self.gliding.start(self.out, float(on), 240 if on else 320, QEasingCurve.Type.OutCubic if on else QEasingCurve.Type.InOutCubic)
 
     def _glide(self, value):
         self.out = value

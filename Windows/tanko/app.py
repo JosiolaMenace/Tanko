@@ -13,9 +13,10 @@ from .library import Library, home, now
 from .reader import BACKDROPS, Reader
 from .shelf import Shelf, column, reveal, text
 from .theme import RED, Choice, Heading, InkButton, Painter, Switch, font, line
-from .words import is_uyomi
+from .words import Uyomi, is_uyomi
 
 HOME_PAGE = "https://github.com/JosiolaMenace/Tanko"
+WORDS_GUIDE = HOME_PAGE + "/blob/main/Docs/word-lookup.md"
 
 
 def resource(name):
@@ -219,6 +220,7 @@ class SettingsDialog(Dialog):
         self.choice("New series open as", "mode", [("Two pages", "double"), ("Single page", "single")])
         self.choice("Page turns", "turn", [("Slide", "slide"), ("Fade", "fade"), ("None", "none")])
         self.choice("Background", "backdrop", [(n, n) for n in BACKDROPS])
+        self.choice("Mouse wheel on a page", "wheel", [("Zoom", "zoom"), ("Scroll, then turn pages", "pages")])
         self.switch("Open books in full screen", "full_screen")
         self.box.addWidget(text("Manga reads right to left; folders named BD or Comics read left to right, and tall webtoons scroll. "
                                 "Changing any of these while reading is remembered for that series.", 11.5, opacity=.62))
@@ -260,18 +262,29 @@ class SettingsDialog(Dialog):
                 item.widget().deleteLater()
         if folder := self.library["uyomi"]:
             self.switch("Look up words under the pointer", "lookup", self.words)
-            self.choice("Word frequency", "rarity", [("Bar", "scale"), ("Rank", "rank"), ("In words", "word")], self.words)
-            self.words.addWidget(text("The bar is full for the most common words and nearly empty for rare ones. The rank is the word’s place among the most used: "
-                                      "#1 is the most common.", 11.5, opacity=.62))
-            self.words.addWidget(text(f"Uses the dictionaries, settings and Anki deck of Uyomi, in {folder}. For books in Japanese.", 11.5, opacity=.62))
-            self.words.addWidget(InkButton("Disconnect", lambda: self.connect_to(""), outlined=True))
+            self.words.addWidget(text(f"Connected to Uyomi in {folder}" if is_uyomi(folder) else f"Uyomi is no longer in {folder}", 11.5, opacity=.62))
+            self.words.addWidget(InkButton("Uyomi Settings…", self.uyomi_settings, "The state of the link, and what the cards show", outlined=True))
         else:
-            self.words.addWidget(text("Optional. Connect Uyomi, installed from its source code, to see what a Japanese word means by resting the pointer on it.", 11.5, opacity=.62))
+            self.words.addWidget(text("Optional. See what a Japanese word means by resting the pointer on it, and add it to Anki. This needs Uyomi:", 11.5, opacity=.62))
+            self.words.addWidget(text("1. Install Uyomi from its source code. The ready-made app can’t be connected.\n"
+                                      "2. Open Uyomi once, so that it gets its dictionaries.\n"
+                                      "3. Click Connect and choose Uyomi’s folder, the one holding “.venv”.", 11.5, opacity=.62))
             if problem:
                 self.words.addWidget(text(problem, 12, theme.SEMI))
-            self.words.addWidget(InkButton("Connect…", self.pick, outlined=True))
+            row, holder = QHBoxLayout(), QWidget()
+            holder.setLayout(row)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(10)
+            row.addWidget(InkButton("Connect…", self.pick, outlined=True))
+            row.addWidget(InkButton("How to Install", lambda: QDesktopServices.openUrl(QUrl(WORDS_GUIDE)), outlined=True))
+            row.addStretch()
+            self.words.addWidget(holder)
         if self.isVisible():
             self.fit()
+
+    def uyomi_settings(self):
+        UyomiDialog(self.window_).exec()
+        self.show_words()   # it may have been disconnected there
 
     def pick(self):
         folder = QFileDialog.getExistingDirectory(self, "Choose the folder of Uyomi’s source code")
@@ -285,6 +298,82 @@ class SettingsDialog(Dialog):
         if folder:
             self.library.set("lookup", True, quiet=True)
         self.show_words()
+        if folder:
+            QTimer.singleShot(0, self.uyomi_settings)   # says at once whether the link works
+
+
+class UyomiDialog(SettingsDialog):
+    """The link with Uyomi: whether it works, and how words are looked up. "As in Uyomi" leaves a choice to Uyomi."""
+
+    def __init__(self, window):
+        Dialog.__init__(self, window, "Uyomi", 540)
+        self.helper = None
+        self.waiting = QTimer(self, singleShot=True, interval=60_000)
+        self.waiting.timeout.connect(lambda: self.checked({}))
+        self.box.addWidget(Heading("Link"))
+        self.state = text("", 12.5)
+        self.box.addWidget(self.state)
+        self.box.addWidget(text(f"Folder: {self.library['uyomi']}", 11.5, opacity=.62))
+        row = QHBoxLayout()
+        row.setSpacing(10)
+        row.addWidget(InkButton("Check Again", self.check, outlined=True))
+        row.addWidget(InkButton("Disconnect", self.disconnect, outlined=True))
+        row.addStretch()
+        self.box.addLayout(row)
+        self.box.addSpacing(6)
+        self.box.addWidget(Heading("Looking up"))
+        self.switch("Look up words under the pointer (U while reading)", "lookup")
+        self.choice("Show the card", "lookup_key", [("As in Uyomi", ""), ("When the pointer rests", "none"), ("Only while Shift is held", "shift"),
+                                                    ("Only while Ctrl is held", "ctrl"), ("Only while Alt is held", "alt")])
+        self.choice("Delay before the card", "lookup_delay", [("As in Uyomi", 0), ("Short (0.1 s)", 100), ("Medium (0.3 s)", 300), ("Long (0.7 s)", 700)])
+        self.box.addSpacing(6)
+        self.box.addWidget(Heading("The card"))
+        self.choice("Meanings shown", "lookup_senses", [("As in Uyomi", 0), ("1", 1), ("3", 3), ("5", 5), ("8", 8)])
+        self.switch("Show the kanji of the word", "show_kanji")
+        self.choice("Word frequency", "rarity", [("Bar", "scale"), ("Rank", "rank"), ("In words", "word")])
+        self.box.addWidget(text("The bar is full for the most common words and nearly empty for rare ones. The rank is the word’s place among the most used: "
+                                "#1 is the most common. Dictionaries, language and the Anki deck are changed in Uyomi itself.", 11.5, opacity=.62))
+        done = QHBoxLayout()
+        done.addStretch()
+        done.addWidget(InkButton("Done", self.accept))
+        self.box.addLayout(done)
+        self.finished.connect(lambda _: self.stop())
+        self.check()
+
+    def check(self):
+        self.stop()
+        folder = self.library["uyomi"]
+        if not is_uyomi(folder):
+            return self.say("✗ This folder no longer holds Uyomi’s source code with its .venv.")
+        self.say("Starting Uyomi…")
+        self.helper = Uyomi(folder)
+        self.waiting.start()
+        self.helper.ask("status", self.checked)
+
+    def checked(self, found):
+        if "dictionaries" not in found:
+            self.say("✗ Uyomi didn’t answer. " + found.get("error", "Open Uyomi once by itself to see what is wrong, then check again."))
+        else:
+            deck = f"deck “{found['deck']}”" if found.get("deck") else "the deck of its first card format"
+            self.say(("✓ Uyomi answers.\n" + ("✓ Dictionaries are ready.\n" if found["dictionaries"] else
+                      "✗ No dictionary answers: open Uyomi to import one (or the browser, if it uses Yomitan).\n"))
+                     + (f"✓ Anki is open: words go to {deck}." if found["anki"] else "– Anki is closed: open it, with AnkiConnect, to add words."))
+        self.stop()
+
+    def say(self, message):
+        self.state.setText(message)
+        if self.isVisible():
+            self.fit()
+
+    def stop(self):
+        self.waiting.stop()
+        helper, self.helper = self.helper, None
+        if helper:
+            QTimer.singleShot(0, helper.stop)   # not from inside its own answer
+
+    def disconnect(self):
+        self.library.set("uyomi", "", quiet=True)
+        self.accept()
 
 
 class Cover(QWidget):

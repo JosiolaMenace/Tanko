@@ -17,8 +17,11 @@ Uyomi in the settings; without it, nothing in Tankō mentions it again.
 3. Open a book in Japanese and rest the pointer on a word.
 
 A bar says how common the word is: full for the most common words, the ones worth learning first, and nearly empty for
-rare ones. In **Settings › Word frequency**, you can choose its exact **rank** instead (#569 is the 569th most used word), or plain **words** such as *common* or *rare*.
+rare ones. In **Word frequency**, in the settings, you can choose its exact **rank** instead (#569 is the 569th most used word), or plain **words** such as *common* or *rare*.
 When the rank isn't known, the card shows the nearest thing it knows.
+
+On Windows, **Settings › Word lookup › Uyomi Settings…** says whether Uyomi, its dictionaries and Anki answer, and lets
+you choose when the card appears (at rest, or while Shift, Ctrl or Alt is held), after how long, and how many meanings it shows.
 
 **U** turns the lookup on and off, and **A** adds the word to Anki with its sentence. The card uses Uyomi's language,
 dictionaries and Anki deck. **Disconnect**, in the same place, removes it all.

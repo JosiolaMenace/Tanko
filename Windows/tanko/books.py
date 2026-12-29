@@ -136,7 +136,7 @@ def content(image):
     if max(corners) - min(corners) >= 40:   # art bleeds off the page
         return whole
     paper = sum(corners) / 4
-    busy = bytes(abs(p - paper) > 40 for p in px)
+    busy = px.translate(bytes(abs(level - paper) > 40 for level in range(256)))   # in C: a loop over the pixels here would stall a page turn
     # A few stray pixels (dust, page edge shadows) don't count as content.
     rows = [y for y in range(h) if sum(busy[y * w:(y + 1) * w]) > w // 50]
     columns = [x for x in range(w) if sum(busy[x::w]) > h // 50]

@@ -19,6 +19,10 @@ from collections import OrderedDict
 
 out = os.fdopen(os.dup(1), "w", encoding="utf-8")
 os.dup2(2, 1)   # a library that prints must not end up among the answers
+# Requests are read from a copy of stdin, and stdin itself is left empty. On Windows, a library that looks at stdin while
+# it loads would wait for the read under way to end: the first page was then only read once another request arrived.
+requests = os.fdopen(os.dup(0), "rb")
+os.dup2(os.open(os.devnull, os.O_RDONLY), 0)
 sys.path.insert(0, sys.argv[1])
 out_lock = threading.Lock()
 
@@ -140,7 +144,7 @@ def frequency(rank, jlpt, news):
     return JLPT_BAR.get(jlpt, 6 if news else None)
 
 
-def card(use, page, hit, text, entries, index):
+def card(use, page, hit, text, entries, index, senses=0):
     """The same choices as Uyomi's card (card.card_html), as data."""
     global cards
     from uyomi.app_card import entry_length
@@ -169,6 +173,7 @@ def card(use, page, hit, text, entries, index):
             others.append({"index": i, "label": label})
     ex = first_example(main)
     length = entry_length(e)
+    most = senses or use.s.card_senses   # Tankō may ask for more or fewer meanings than Uyomi shows
     cards += 1
     shown[cards] = (page, hit, text, entries, index, length)
     shown.pop(cards - 20, None)
@@ -179,8 +184,8 @@ def card(use, page, hit, text, entries, index):
         "common": common, "commonLabel": tr(COMMONNESS[common][1]) if common is not None else "",
         "frequency": frequency(*known), "rank": known[0],
         "senses": ["; ".join(s.glosses[:MAX_GLOSSES]) + ("; …" if len(s.glosses) > MAX_GLOSSES else "")
-                   for s in main[:use.s.card_senses]],
-        "more": max(len(main) - use.s.card_senses, 0), "second": " · ".join(glosses[:MAX_SECOND]),
+                   for s in main[:most]],
+        "more": max(len(main) - most, 0), "second": " · ".join(glosses[:MAX_SECOND]),
         "example": example(ex) if ex else None, "others": others[:3], "kanji": kanji_rows(use, term, reading),
         "audio": use.s.card_audio,
         "boxes": [rect(page, c.area) for c in hit.block.span(hit.offset, length)],
@@ -206,7 +211,7 @@ def hover(request):
             recent.popitem(last=False)
     if not entries:
         return answer(request, **here)
-    answer(request, **here, word=card(use, page, hit, text, entries, 0))
+    answer(request, **here, word=card(use, page, hit, text, entries, 0, request.get("senses", 0)))
 
 
 def other(request):
@@ -214,7 +219,7 @@ def other(request):
     if request["card"] not in shown:
         return answer(request)
     page, hit, text, entries, _, _ = shown[request["card"]]
-    answer(request, word=card(current(), page, hit, text, entries, request["index"]))
+    answer(request, word=card(current(), page, hit, text, entries, request["index"], request.get("senses", 0)))
 
 
 # ---------------------------------------------------------------- Anki and pronunciation
@@ -266,9 +271,16 @@ def hello(request):
     answer(request, ready=use.source.listening(), delay=use.s.hover_delay_ms, key=use.s.lookup_key)
 
 
+def status(request):
+    """What the settings show about the link: what answers, and what Uyomi is set to."""
+    use = current()
+    answer(request, dictionaries=use.source.listening(), anki=use.adder.anki.listening(), deck=use.s.anki_deck,
+           delay=use.s.hover_delay_ms, key=use.s.lookup_key, senses=use.s.card_senses)
+
+
 # ---------------------------------------------------------------- threads
 HANDLERS = {"hello": ("words", hello), "hover": ("words", hover), "other": ("words", other),
-            "anki": ("anki", anki), "add": ("anki", anki), "show": ("anki", show_in_anki), "audio": ("audio", audio)}
+            "anki": ("anki", anki), "add": ("anki", anki), "show": ("anki", show_in_anki), "status": ("anki", status), "audio": ("audio", audio)}
 queues = {name: queue.Queue() for name in ("pages", "words", "anki", "audio")}
 
 
@@ -286,11 +298,10 @@ def work(name):
 
 
 def listen():
-    stdin = sys.stdin.buffer
-    while line := stdin.readline():
+    while line := requests.readline():
         request = json.loads(line)
         if request["op"] == "page":
-            queues["pages"].put((request, read_page, stdin.read(request["bytes"])))
+            queues["pages"].put((request, read_page, requests.read(request["bytes"])))
         else:
             name, handler = HANDLERS[request["op"]]
             queues[name].put((request, handler))
