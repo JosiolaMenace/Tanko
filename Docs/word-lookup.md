@@ -14,7 +14,8 @@ Uyomi in the settings; without it, nothing in Tankō mentions it again.
    [on Windows](https://github.com/JosiolaMenace/Uyomi/blob/main/CONTRIBUTING.md#running-from-source)), and open it once so that it gets its
    dictionaries. The ready-made Uyomi app can't be connected, because Tankō runs Uyomi's own code in the background.
 2. In Tankō, open **Settings › Word lookup**, click **Connect…** and choose Uyomi's folder.
-3. Open a book in Japanese and rest the pointer on a word.
+3. Open a book in Japanese and rest the pointer on a word. The card behaves as Uyomi’s does: turn the wheel over the word or
+   the card for a longer or a shorter word (Ctrl and the wheel still zoom).
 
 A bar says how common the word is: full for the most common words, the ones worth learning first, and nearly empty for
 rare ones. In **Word frequency**, in the settings, you can choose its exact **rank** instead (#569 is the 569th most used word), or plain **words** such as *common* or *rare*.
