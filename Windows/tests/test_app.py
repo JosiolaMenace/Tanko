@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QDialog
 
 from tanko import library as library_module
 from tanko import theme
-from tanko.app import DuplicatesDialog, EditDialog, SettingsDialog, StatisticsDialog, Window
+from tanko.app import DuplicatesDialog, EditDialog, SettingsDialog, StatisticsDialog, UyomiDialog, Window
 from tanko.library import Library
 from tanko.words import frequency_mark
 
@@ -153,6 +153,7 @@ def test_pairing_shifts(window):
 
 def test_a_nudge_does_not_turn_the_page_but_a_swipe_does_once(window):
     reader = read(window, "Paper Harbour")
+    window.library.set("wheel", "pages")
     update, end = Qt.ScrollPhase.ScrollUpdate, Qt.ScrollPhase.ScrollEnd
     wheel(reader, dx=31, steps=8, phase=update)      # left to right: forward in a right-to-left book
     wheel(reader, phase=end)
@@ -223,6 +224,7 @@ def test_without_touchpad_reports_the_page_turns_when_the_movement_stops(window)
 
 def test_a_wide_view_scrolls_before_it_turns(window):
     reader = read(window, "Paper Harbour")
+    window.library.set("wheel", "pages")
     press(window, Key.Key_W)
     assert reader.canvas.at.y() == 0
     wheel(reader, dy=-120)
@@ -309,6 +311,8 @@ def test_the_bars_glide_in_and_out(window, monkeypatch):
     reader.pointer_near_edge(True)
     pause(300)
     assert top.y() == 0 and bottom.y() == height - 58
+    for bar in (top, bottom):
+        bar.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)    # wherever this computer's pointer is
     reader.pointer_near_edge(False)
     pause(660)                                          # half a second, then on their way out
     assert -58 < top.y() < 0 and height - 58 < bottom.y() < height and top.isVisible()
@@ -324,6 +328,19 @@ def test_the_bars_glide_in_and_out(window, monkeypatch):
     calm = True
     reader.show_controls(True)
     assert top.isVisible() and top.y() == 0
+
+
+def test_the_bars_stay_while_the_pointer_rests_on_them(window):
+    reader = read(window, "Paper Harbour")
+    reader.pointer_near_edge(True)
+    pause(300)
+    reader.top.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)    # the pointer is on the bar,
+    reader.canvas.leaveEvent(None)                                     # so it has left the page
+    pause(1200)
+    assert reader.controls and reader.top.isVisible()
+    reader.top.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+    pause(1200)
+    assert not reader.controls and not reader.top.isVisible()
 
 
 def test_clicks(window):
@@ -523,6 +540,30 @@ def test_no_word_is_looked_up_under_a_panel(window, monkeypatch):
     assert not reader.words.rest.isActive() and not rests()
     reader.close_panel()
     assert rests()
+
+
+def test_the_wheel_zooms_unless_told_to_turn_pages(window):
+    reader = read(window, "Paper Harbour")
+    wheel(reader, dy=-120)
+    assert reader.spread == 0 and reader.zoom == 1            # already the whole page: nothing turns
+    wheel(reader, dy=120, steps=2)
+    assert reader.spread == 0 and reader.zoom > 1.4
+    window.library.set("wheel", "pages")
+    reader.set_zoom(1.0)
+    pause(300)
+    wheel(reader, dy=-120)
+    assert reader.spread == 1
+
+
+def test_the_settings_of_uyomi_say_when_it_is_gone(window, tmp_path):
+    window.library.set("uyomi", str(tmp_path / "gone"))
+    dialog = UyomiDialog(window)
+    dialog.show()
+    assert "no longer" in dialog.state.text() and dialog.helper is None
+    dialog.checked({"dictionaries": True, "anki": False, "deck": "Uyomi"})
+    assert "Anki is closed" in dialog.state.text()
+    dialog.disconnect()
+    assert window.library["uyomi"] == ""
 
 
 def test_frequency_is_shown_as_chosen(window):

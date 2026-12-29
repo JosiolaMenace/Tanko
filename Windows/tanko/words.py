@@ -158,11 +158,12 @@ class WordLookup:
             if not self.leaving.isActive():
                 self.leaving.start()
         hello = self.uyomi.hello if self.uyomi else {}
+        chosen = self.library["lookup_key"] or hello.get("key")
         keys = {"shift": Qt.KeyboardModifier.ShiftModifier, "ctrl": Qt.KeyboardModifier.ControlModifier, "alt": Qt.KeyboardModifier.AltModifier}
-        held = keys.get(hello.get("key"))   # Uyomi can be set to look words up only while a key is held
+        held = keys.get(chosen)   # words can be looked up only while a key is held
         if place and (held is None or QGuiApplication.keyboardModifiers() & held):
             self.at = place
-            self.rest.start(int(hello.get("delay") or 200))
+            self.rest.start(int(self.library["lookup_delay"] or hello.get("delay") or 200))
 
     def left(self):
         self.rest.stop()
@@ -187,7 +188,7 @@ class WordLookup:
             if found.get("word") and found.get("here"):
                 self.leaving.stop()
                 self._show({"word": found["word"], "page": page, "vertical": found.get("vertical", True), "here": found["here"], "anki": {}})
-        self.uyomi.ask("hover", answer, page=str(page), x=x, y=y)
+        self.uyomi.ask("hover", answer, page=str(page), x=x, y=y, senses=self.library["lookup_senses"])
 
     def _show(self, shown):
         self.shown = shown
@@ -257,7 +258,7 @@ class WordLookup:
         def answer(found):
             if found.get("word") and self.shown is shown:
                 self._show({**shown, "word": found["word"], "anki": {}})
-        self.uyomi.ask("other", answer, card=shown["word"]["card"], index=index)
+        self.uyomi.ask("other", answer, card=shown["word"]["card"], index=index, senses=self.library["lookup_senses"])
 
     def add(self):
         """Adds the word to Anki, with its sentence. A word already there is added again only when asked twice."""

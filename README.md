@@ -70,7 +70,7 @@ Tankō is free and isn't signed with a paid developer certificate, so your compu
 
 1. Click **Add** and choose the folder that holds your manga, or drop it on the window. Subfolders are included.
 2. Click a series, then a volume.
-3. Turn the pages with the arrow keys, a swipe, the mouse wheel, or a click near the left or right edge.
+3. Turn the pages with the arrow keys, a swipe, or a click near the left or right edge. On Windows the mouse wheel zooms; **Settings** can make it turn pages instead.
 4. Press **H** to see every shortcut.
 
 Next time, the panel at the top of the library takes you back to your page. New files in your folders appear by
