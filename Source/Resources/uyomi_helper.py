@@ -201,6 +201,18 @@ def card(use, page, hit, text, entries, index, senses=0):
 recent = OrderedDict()    # text -> entries
 
 
+def spot(page, hit):
+    """Which character of the page this is, as Uyomi tells one hover from the next."""
+    return [next(i for i, block in enumerate(page.blocks) if block is hit.block), hit.offset]
+
+
+def at(request):
+    """The character under the pointer, without looking anything up."""
+    page = pages.get(request["page"])
+    hit = page.hit(request["x"] * page.width, request["y"] * page.height) if page else None
+    answer(request, key=spot(page, hit) if hit else None)
+
+
 def hover(request):
     use = current()
     page = pages.get(request["page"])
@@ -208,7 +220,7 @@ def hover(request):
     if hit is None:
         return answer(request)
     text, key = hit.text(use.s.scan_length), id(use)
-    here = {"here": rect(page, hit.char.area), "vertical": hit.block.vertical}
+    here = {"here": rect(page, hit.char.area), "vertical": hit.block.vertical, "key": spot(page, hit)}
     entries = recent.get((key, text))
     if entries is None:
         entries = use.source.term_entries(text)
@@ -226,6 +238,20 @@ def other(request):
         return answer(request)
     page, hit, text, entries, _, _ = shown[request["card"]]
     answer(request, word=card(current(), page, hit, text, entries, request["index"], request.get("senses", 0)))
+
+
+def adjust(request):
+    """The next longer (step 1) or shorter (step -1) word at the same place, as Uyomi's wheel does."""
+    from uyomi.app_card import entry_length
+    if request["card"] not in shown:
+        return answer(request)
+    page, hit, text, entries, index, _ = shown[request["card"]]
+    lengths = sorted({entry_length(e) for e in entries}, reverse=True)
+    i = lengths.index(entry_length(entries[index])) + (1 if request["step"] < 0 else -1)
+    if not 0 <= i < len(lengths):
+        return answer(request, end=True)
+    index = next(n for n, e in enumerate(entries) if entry_length(e) == lengths[i])
+    answer(request, word=card(current(), page, hit, text, entries, index, request.get("senses", 0)))
 
 
 # ---------------------------------------------------------------- Anki and pronunciation
@@ -253,7 +279,9 @@ def anki(request):
         lookup = text if index == 0 else text[:length]
         block, offset = sentence_context(page.blocks, hit.block, hit.offset, SENTENCE_REACH)
         result = use.adder.add(lookup, block, offset, length, entries, force=request.get("force", False))
-    answer(request, status=result.status, message=result.message, source=short_model(result.source or ""),
+    decks = getattr(result, "decks", None) or ([result.deck] if result.deck else [])   # an older Uyomi may name none
+    names = list(dict.fromkeys(name.rsplit("::", 1)[-1] for name in decks))
+    answer(request, status=result.status, message=result.message, source=short_model(result.source or ""), deck=", ".join(names),
            forceable=result.forceable, notes=list(result.note_ids))
 
 
@@ -274,7 +302,7 @@ def audio(request):
 
 def hello(request):
     use = current()
-    answer(request, ready=use.source.listening(), delay=use.s.hover_delay_ms, key=use.s.lookup_key)
+    answer(request, ready=use.source.listening(), delay=use.s.hover_delay_ms, key=use.s.lookup_key, wheel=use.s.wheel_adjust)
 
 
 def uyomi_card(request):
@@ -296,10 +324,17 @@ def uyomi_card(request):
         term = (entries[0].get("headwords") or [{}])[0].get("term", "")
         kanji = {c: found[0] for c in kanji_chars(term) if (found := use.source.kanji_entries(c))}
     status, notes = request.get("status"), request.get("notes")
-    body = card_html(entries, anki_status=status, anki_message=request.get("message", ""), anki_button_shown=status != "closed",
+    deck, message = request.get("deck"), request.get("message", "")
+    where = tr("in Anki · {deck}").format(deck=deck) if deck else ""
+    if status == "duplicate" and where:
+        message = where
+    body = card_html(entries, anki_status=status, anki_message=message, anki_button_shown=status != "closed",
                      anki_forceable=request.get("forceable", False), anki_open_shown=bool(notes), kanji_links=True, kanji=kanji,
                      dictionaries=use.dictionaries, audio_link=use.s.card_audio, max_senses=request.get("senses") or use.s.card_senses,
                      frequency_details=use.s.frequency_details)
+
+    if status in ("present", "added") and where:   # Uyomi says it in a tooltip, which Tankō's window of the card lacks
+        body += f"<div style='margin-top:6px; font-size:12px; color:#9C8F84'>{html.escape(where)}</div>"
 
     def png(image):
         data = QBuffer()
@@ -323,7 +358,7 @@ def status(request):
 
 
 # ---------------------------------------------------------------- threads
-HANDLERS = {"hello": ("words", hello), "hover": ("words", hover), "other": ("words", other),
+HANDLERS = {"hello": ("words", hello), "at": ("words", at), "hover": ("words", hover), "other": ("words", other), "adjust": ("words", adjust),
             "anki": ("anki", anki), "add": ("anki", anki), "show": ("anki", show_in_anki), "status": ("anki", status),
             "style": ("words", uyomi_card), "audio": ("audio", audio)}
 queues = {name: queue.Queue() for name in ("pages", "words", "anki", "audio")}

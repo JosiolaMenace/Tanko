@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QPointF, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QPoint, QPointF, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, QUrl
 from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QImage, QPainter, QPen, QTextDocument
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout, QWidget
 
@@ -95,9 +95,11 @@ class WordLookup:
         self.shown = self.card = self.at = None
         self.rest = QTimer(reader, singleShot=True)
         self.rest.timeout.connect(self._look)
-        self.leaving = QTimer(reader, singleShot=True, interval=450)   # time enough to cross to the card, or to rest on another word
+        self.leaving = QTimer(reader, singleShot=True, interval=60)   # time for the card to say the pointer came onto it
         self.leaving.timeout.connect(self.close)
-        self.turn = self.drawing = 0
+        self.turn = self.drawing = self.asked = self.wheeled = 0
+        # the character looked up and the one the pointer is waiting on; where the pointer is; the card's side of its word
+        self.current = self.pending = self.last = self.side = None
 
     @property
     def active(self):
@@ -145,31 +147,106 @@ class WordLookup:
             self.want(self.wanted)
 
     # ------------------------------------------------------------ the pointer
-    def moved(self, point, place):
-        """`place` is the same point as (page, x, y) in fractions of a page, if it is over one."""
+    def moved(self, point, place, down=None):
+        """The pointer on the page, handled as Uyomi handles it on the screen.
+        `place` is the same point as (page, x, y) in fractions of a page, if it is over one."""
         if not self.active or self.reader.covered:
             return
-        self.rest.stop()
-        if self.shown:
-            near = bool(self.card) and self.card.geometry().adjusted(-8, -8, 8, 8).contains(point.toPoint())
-            here = place and place[0] == self.shown["page"] and QRectF(*self.shown["here"]).contains(place[1], place[2])
-            if near or here:
-                self.leaving.stop()
-                return
-            if not self.leaving.isActive():
-                self.leaving.start()
-        hello = self.uyomi.hello if self.uyomi else {}
-        chosen = self.library["lookup_key"] or hello.get("key")
+        self.last = point, place
+        self.leaving.stop()
+        if self.card and self.card.geometry().adjusted(-6, -6, 6, 6).contains(point.toPoint()):
+            return self._still()
+        key = self._key()
         keys = {"shift": Qt.KeyboardModifier.ShiftModifier, "ctrl": Qt.KeyboardModifier.ControlModifier, "alt": Qt.KeyboardModifier.AltModifier}
-        held = keys.get(chosen)   # words can be looked up only while a key is held
-        if place and (held is None or QGuiApplication.keyboardModifiers() & held):
-            self.at = place
-            self.rest.start(int(self.library["lookup_delay"] or hello.get("delay") or 200))
+        if key in keys and down != key and not QGuiApplication.keyboardModifiers() & keys[key]:   # not held: nothing new
+            self._still()
+            if self.shown and not self.near(point, 1):
+                self.close()
+            return
+        self.asked += 1
+        asked = self.asked
+
+        def found(answer):
+            if asked != self.asked or not self.active:
+                return
+            spot = answer.get("key")
+            if spot is None:
+                self._still()
+                self.current = self.current if self.shown else None
+                if self.shown and not self.near(point, .3):
+                    self.close()
+            else:
+                self._wait((place[0], *spot), place)
+
+        if place is None:
+            found({})
+        elif place[0] not in self.read:
+            self._wait((place[0], None), place)   # not read yet: looked up once it is
+        else:
+            self.uyomi.ask("at", found, page=str(place[0]), x=place[1], y=place[2])
+
+    def _key(self):
+        """The key to hold to look words up, if any."""
+        chosen = self.library["lookup_key"] or (self.uyomi.hello if self.uyomi else {}).get("key")
+        return chosen if chosen in ("shift", "ctrl", "alt") else None
+
+    def _wait(self, spot, place):
+        """The delay runs from the moment the pointer reaches a character, however it moves on it."""
+        self.at = place
+        if spot == self.current:
+            self._still()
+        elif spot != self.pending:
+            self.pending = spot
+            own = self.library["lookup_delay"]
+            usual = 0 if self._key() else (self.uyomi.hello if self.uyomi else {}).get("delay", 200)
+            self.rest.start(int(own or usual))
+
+    def _still(self):
+        self.rest.stop()
+        self.pending = None
+
+    def pressed(self, key):
+        """The key that looks words up, pressed while the pointer rests."""
+        if key == self._key() and self.last:
+            self.moved(*self.last, down=key)
+
+    def near(self, point, margin):
+        """On the word of the card, or within `margin` characters of it."""
+        for mark in self.marks():
+            grown = min(mark.width(), mark.height()) * margin
+            if mark.adjusted(-grown, -grown, grown, grown).contains(point):
+                return True
+        return False
 
     def left(self):
-        self.rest.stop()
+        self._still()
+        self.asked += 1
+        self.last = None
         if self.shown and not self.leaving.isActive():
             self.leaving.start()
+
+    def wheel(self, event):
+        """Over the word or its card, the wheel asks for a longer or a shorter word. True if it was taken."""
+        if not self.shown or not self.uyomi or not self.uyomi.hello.get("wheel", True) or event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            return False
+        self.wheeled += event.angleDelta().y()
+        while abs(self.wheeled) >= 120:
+            step = 1 if self.wheeled > 0 else -1
+            self.wheeled -= 120 * step
+            self._adjust(step)
+        return True
+
+    def _adjust(self, step):
+        shown = self.shown
+
+        def answer(found):
+            if self.shown is not shown:
+                return
+            if found.get("word"):
+                self._show({**shown, "word": found["word"], "anki": {}})
+            elif found.get("end"):
+                self.reader.say("No longer word" if step > 0 else "No shorter word")
+        self.uyomi.ask("adjust", answer, card=shown["word"]["card"], step=step, senses=self.library["lookup_senses"])
 
     def _look(self):
         page, x, y = self.at
@@ -178,6 +255,7 @@ class WordLookup:
                 self.want(self.wanted)
                 self.rest.start(150)   # still being read: look again shortly, as long as the pointer stays
             return
+        self.pending = None
         self.turn += 1
         turn = self.turn
 
@@ -186,9 +264,14 @@ class WordLookup:
                 return
             if found.get("error"):
                 self.reader.say(found["error"])
+            spot = (page, *found["key"]) if found.get("key") else None
             if found.get("word") and found.get("here"):
                 self.leaving.stop()
+                self.current = spot
                 self._show({"word": found["word"], "page": page, "vertical": found.get("vertical", True), "here": found["here"], "anki": {}})
+            else:   # no word starts here
+                self._drop()
+                self.current = spot
         self.uyomi.ask("hover", answer, page=str(page), x=x, y=y, senses=self.library["lookup_senses"])
 
     def _show(self, shown):
@@ -202,10 +285,17 @@ class WordLookup:
         self.uyomi.ask("anki", state, card=shown["word"]["card"])
 
     def close(self):
-        self.rest.stop()
-        self.leaving.stop()
+        self._still()
+        self.asked += 1
         self.turn += 1
-        self.shown = None
+        self.current = None
+        self._drop()
+
+    def _drop(self):
+        """Takes the card and its highlight away."""
+        self.leaving.stop()
+        self.shown = self.side = None
+        self.wheeled = 0
         if self.card:
             self.card.hide()
             self.card.deleteLater()
@@ -240,7 +330,7 @@ class WordLookup:
             if drawing == self.drawing and self.shown is shown and not self.reader.closed:
                 self._place(UyomiCard(self, found) if found.get("html") else Card(self))   # an older Uyomi: Tankō's card
         self.uyomi.ask("style", answer, card=shown["word"]["card"], status=anki.get("status"), message=anki.get("message", ""),
-                       forceable=bool(anki.get("forceable")), notes=bool(anki.get("notes")), kanji=self.library["show_kanji"],
+                       forceable=bool(anki.get("forceable")), notes=bool(anki.get("notes")), deck=anki.get("deck", ""), kanji=self.library["show_kanji"],
                        senses=self.library["lookup_senses"], ratio=self.reader.devicePixelRatioF())
 
     def _place(self, card):
@@ -252,15 +342,16 @@ class WordLookup:
         marks, reader = self.marks(), self.reader
         if not marks:
             return self.close()
-        word = marks[0]
-        for m in marks[1:]:
-            word = word.united(m)
-        w, h, gap = self.card.width(), self.card.height(), 10
-        sides = [(word.right() + gap, word.top()), (word.left() - gap - w, word.top())]
-        rows = [(word.left(), word.bottom() + gap), (word.left(), word.top() - gap - h)]
-        places = [(max(min(x, reader.width() - 10 - w), 10), max(min(y, reader.height() - 10 - h), 10))
-                  for x, y in (sides + rows if self.shown["vertical"] else rows + sides)]
-        x, y = next((p for p in places if not QRectF(*p, w, h).intersects(word)), places[0])   # beside the word, never over it
+        here = reader.canvas.rect_on(self.shown["page"], self.shown["here"])
+        word = next((m for m in marks if here and m.contains(here.center())), marks[0])   # a word cut by a line's end
+        w, h = self.card.width(), self.card.height()
+        spot = self.shown["page"], tuple(self.shown["here"])
+        kept = self.side[1] if self.side and self.side[0] == spot else None
+        side = card_side(word, w, h, reader.width(), reader.height(), self.shown["vertical"], kept)
+        self.side = spot, side
+        x, y = {"below": (word.left(), word.bottom() + GAP), "above": (word.left(), word.top() - GAP - h),
+                "left": (word.left() - GAP - w, word.top()), "right": (word.right() + GAP, word.top())}[side]
+        x, y = max(min(x, reader.width() - GAP - w), GAP), max(min(y, reader.height() - GAP - h), GAP)
         self.card.move(QPoint(round(x), round(y)))
         self.card.show()
         self.card.raise_()
@@ -300,7 +391,7 @@ class WordLookup:
     def link(self, target):
         """A button of Uyomi's card."""
         if target == "anki:again" and self.shown and self.shown["anki"].get("status") in ("present", "added"):
-            self.shown["anki"] = {"status": "duplicate", "forceable": True}   # its ✓ adds the word once more
+            self.shown["anki"].update(status="duplicate", forceable=True)   # its ✓ adds the word once more
         action = {"anki:add": self.add, "anki:again": self.add, "anki:open": self.show_in_anki,
                   "kanji:toggle": self.toggle_kanji, "audio:play": self.play}.get(target)
         if action:
@@ -328,6 +419,24 @@ class WordLookup:
     def toggle_kanji(self):
         self.library.set("show_kanji", not self.library["show_kanji"], quiet=True)
         self._draw()
+
+
+GAP = 10   # between the card, its word and the edges
+
+
+def card_side(word, w, h, width, height, vertical, kept=None):
+    """Uyomi's choice: left then right of a column, below then above a line; the side already taken while it fits."""
+    free = {"below": height - GAP - word.bottom() - GAP, "above": word.top() - GAP - GAP,
+            "left": word.left() - GAP - GAP, "right": width - GAP - word.right() - GAP}
+    need = {"below": h, "above": h, "left": w, "right": w}
+    if kept and need[kept] <= free[kept]:
+        return kept
+    sides, others = (("left", "right"), ("below", "above")) if vertical else (("below", "above"), ("right", "left"))
+    for side in sides:
+        if need[side] <= free[side]:
+            return side
+    roomier = max(sides, key=free.get)
+    return next((side for side in others if need[side] <= free[side]), roomier)
 
 
 def escape(s):
@@ -378,6 +487,8 @@ class Card(QFrame):
         status = anki.get("status")
         if status == "error":
             self.box.addWidget(self.line_(escape(anki.get("message") or "It couldn’t be added."), 11.5, color=faint))
+        elif status in ("present", "added", "duplicate") and anki.get("deck"):
+            self.box.addWidget(self.line_(f"In Anki · {escape(anki['deck'])}", 11.5, color=faint))
         elif status == "duplicate":
             self.box.addWidget(self.line_("Already in Anki" + (f" ({escape(anki['source'])})." if anki.get("source") else "."), 11.5, color=faint))
 
@@ -431,6 +542,10 @@ class Card(QFrame):
     def mousePressEvent(self, event):
         event.accept()
 
+    def wheelEvent(self, event):
+        self.words.wheel(event)
+        event.accept()
+
 
 class UyomiCard(QWidget):
     """Uyomi's own card: its HTML and pictures, with what its window paints itself (background and readings)."""
@@ -447,6 +562,7 @@ class UyomiCard(QWidget):
         view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         view.setStyleSheet(f"QTextBrowser {{ background: transparent; border: none; color: {style['fore']}; }}")
         view.setMouseTracking(True)
+        view.viewport().installEventFilter(self)
         view.anchorClicked.connect(lambda url: words.link(url.toString()))
         view.verticalScrollBar().valueChanged.connect(lambda _: self.update())
         doc = view.document()
@@ -513,6 +629,14 @@ class UyomiCard(QWidget):
 
     def mousePressEvent(self, event):
         event.accept()
+
+    def wheelEvent(self, event):
+        self.words.wheel(event)
+        event.accept()
+
+    def eventFilter(self, watched, event):
+        # a card too tall for the window scrolls instead
+        return event.type() == QEvent.Type.Wheel and not self.view.verticalScrollBar().maximum() and self.words.wheel(event)
 
 
 class Readings(QWidget):

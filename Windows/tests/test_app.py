@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
-from PySide6.QtCore import QPoint, QPointF, Qt, QThreadPool
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QThreadPool
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QDialog, QTextBrowser
@@ -20,7 +20,7 @@ from tanko import library as library_module
 from tanko import theme
 from tanko.app import DuplicatesDialog, EditDialog, SettingsDialog, StatisticsDialog, UyomiDialog, Window
 from tanko.library import Library
-from tanko.words import frequency_mark
+from tanko.words import card_side, frequency_mark
 
 Key = Qt.Key
 
@@ -540,6 +540,40 @@ def test_no_word_is_looked_up_under_a_panel(window, monkeypatch):
     assert not reader.words.rest.isActive() and not rests()
     reader.close_panel()
     assert rests()
+
+
+def test_the_card_takes_the_sides_uyomi_would():
+    word = QRectF(500, 300, 40, 90)
+    assert card_side(word, 340, 200, 1200, 900, vertical=True) == "left"
+    assert card_side(word, 340, 200, 1200, 900, vertical=False) == "below"
+    assert card_side(QRectF(60, 300, 40, 90), 340, 200, 1200, 900, vertical=True) == "right"
+    assert card_side(word, 340, 200, 1200, 900, vertical=True, kept="right") == "right"
+    assert card_side(QRectF(500, 800, 90, 40), 340, 200, 1200, 900, vertical=False) == "above"
+
+
+def test_the_delay_runs_from_the_character_not_from_the_last_move(window, monkeypatch):
+    reader = read(window, "Paper Harbour")
+    words = reader.words
+    monkeypatch.setattr(type(words), "active", True)
+    asked = []
+
+    class Helper:
+        hello = {"delay": 300, "key": "none", "wheel": True}
+
+        def ask(self, op, then, data=None, **values):
+            asked.append(op)
+            if op == "at":
+                then({"key": [0, int(values["x"] > .5)]})
+
+        def stop(self):
+            pass
+    words.uyomi, words.read = Helper(), [reader.page]
+    box = reader.canvas.rect_on(reader.page, (.2, .4, .2, .2))
+    words.moved(box.center(), reader.canvas.place(box.center()))
+    pause(200)
+    words.moved(box.center() + QPointF(3, 0), reader.canvas.place(box.center() + QPointF(3, 0)))
+    pause(200)
+    assert asked == ["at", "at", "hover"]   # still moving on it, the card was asked for all the same
 
 
 def test_the_wheel_zooms_unless_told_to_turn_pages(window):

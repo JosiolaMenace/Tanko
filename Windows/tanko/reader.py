@@ -487,6 +487,8 @@ class Canvas(QWidget):
         if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
             r.set_zoom(r.zoom * 1.0015 ** angle.y(), event.position())
             return
+        if r.words.shown and r.words.near(event.position(), .15) and r.words.wheel(event):
+            return
         dx, dy = angle.x(), angle.y()
         if event.phase() == Qt.ScrollPhase.ScrollEnd:
             return self.release()
@@ -1293,6 +1295,9 @@ class Reader(QWidget):
     def keyPressEvent(self, event):
         key, mods = event.key(), event.modifiers()
         ctrl = bool(mods & Qt.KeyboardModifier.ControlModifier)
+        if modifier := {KEY.Key_Shift: "shift", KEY.Key_Control: "ctrl", KEY.Key_Alt: "alt"}.get(key):
+            self.words.pressed(modifier)
+            return event.ignore()
         if key == KEY.Key_Escape:
             return self.escape()
         if key == KEY.Key_Backspace:
