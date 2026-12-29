@@ -51,7 +51,6 @@ class Window(QMainWindow):
         self.stack.addWidget(self.reader)
         self.stack.setCurrentWidget(self.reader)
         self.reader.setFocus()
-        self.reader.canvas.setFocusProxy(self.reader)
         self.setWindowTitle(self.reader.title)
 
     def _end_reader(self):
@@ -328,11 +327,13 @@ class UyomiDialog(SettingsDialog):
         self.choice("Delay before the card", "lookup_delay", [("As in Uyomi", 0), ("Short (0.1 s)", 100), ("Medium (0.3 s)", 300), ("Long (0.7 s)", 700)])
         self.box.addSpacing(6)
         self.box.addWidget(Heading("The card"))
+        self.choice("Style", "card_style", [("Tankō", "tanko"), ("Uyomi", "uyomi")])
         self.choice("Meanings shown", "lookup_senses", [("As in Uyomi", 0), ("1", 1), ("3", 3), ("5", 5), ("8", 8)])
         self.switch("Show the kanji of the word", "show_kanji")
         self.choice("Word frequency", "rarity", [("Bar", "scale"), ("Rank", "rank"), ("In words", "word")])
         self.box.addWidget(text("The bar is full for the most common words and nearly empty for rare ones. The rank is the word’s place among the most used: "
-                                "#1 is the most common. Dictionaries, language and the Anki deck are changed in Uyomi itself.", 11.5, opacity=.62))
+                                "#1 is the most common. The Uyomi style is Uyomi’s own card, in the colours and text size set there; "
+                                "it shows frequency its own way. Dictionaries, language and the Anki deck are changed in Uyomi itself.", 11.5, opacity=.62))
         done = QHBoxLayout()
         done.addStretch()
         done.addWidget(InkButton("Done", self.accept))

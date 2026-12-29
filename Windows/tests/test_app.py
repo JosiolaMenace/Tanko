@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 from PySide6.QtCore import QPoint, QPointF, Qt, QThreadPool
 from PySide6.QtGui import QWheelEvent
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QApplication, QDialog
+from PySide6.QtWidgets import QApplication, QDialog, QTextBrowser
 
 from tanko import library as library_module
 from tanko import theme
@@ -564,6 +564,15 @@ def test_the_settings_of_uyomi_say_when_it_is_gone(window, tmp_path):
     assert "Anki is closed" in dialog.state.text()
     dialog.disconnect()
     assert window.library["uyomi"] == ""
+
+
+def test_keys_work_from_the_page_and_qt_parts_can_be_asked_for(window):
+    """A focus proxy from the page to its own parent sent PySide round in circles, freezing the app."""
+    reader = read(window, "Paper Harbour")
+    assert QTextBrowser(reader).verticalScrollBar() is not None and reader.canvas.screen() is not None
+    reader.canvas.setFocus()
+    QTest.keyClick(reader.canvas, Key.Key_Left)
+    assert reader.spread == 1
 
 
 def test_frequency_is_shown_as_chosen(window):

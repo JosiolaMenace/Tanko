@@ -7,12 +7,18 @@ object per line, with the request's "id". Nothing in Uyomi's folder, settings or
 Text recognition stays on the main thread, whose run loop Live Text needs; lookups and Anki each have their own, so a
 page being read never delays a card, and a closed Anki never delays a lookup.
 """
+import os
+import sys
+
+# This script's own folder is left out of the imports: in the built Windows app it holds Tankō's Python files, which
+# Uyomi's Python must not load ("Module use of python313.dll conflicts with this version of Python").
+HERE = os.path.normcase(os.path.dirname(os.path.abspath(__file__)))
+sys.path = [p for p in sys.path if os.path.normcase(os.path.abspath(p or ".")) != HERE]
+
 import html
 import json
-import os
 import queue
 import re
-import sys
 import threading
 import traceback
 from collections import OrderedDict
@@ -271,6 +277,44 @@ def hello(request):
     answer(request, ready=use.source.listening(), delay=use.s.hover_delay_ms, key=use.s.lookup_key)
 
 
+def uyomi_card(request):
+    """Uyomi's own card for a word, as its window would show it: HTML, colours, sizes and button pictures."""
+    if request["card"] not in shown:
+        return answer(request)
+    import base64
+
+    from uyomi.card import BAR, BAR_PX, ICON_NAMES, ICON_SCHEME, RARITY_MAX, card_html, icon_size, scaled, styled_card
+    from uyomi.kanji import kanji_chars
+    from uyomi.overlay import FURIGANA_COLOR, FURIGANA_PX, POPUP_PAD, POPUP_THEMES, POPUP_TOP, POPUP_WIDTH, bar_icon, card_icon
+    from PySide6.QtCore import QBuffer, QIODevice
+    use = current()
+    _, _, _, entries, index, _ = shown[request["card"]]
+    entries = [entries[index]] + [e for i, e in enumerate(entries) if i != index]
+    scale, theme, ratio = use.s.card_scale / 100, use.s.card_theme, float(request["ratio"])
+    kanji = None
+    if request["kanji"]:
+        term = (entries[0].get("headwords") or [{}])[0].get("term", "")
+        kanji = {c: found[0] for c in kanji_chars(term) if (found := use.source.kanji_entries(c))}
+    status, notes = request.get("status"), request.get("notes")
+    body = card_html(entries, anki_status=status, anki_message=request.get("message", ""), anki_button_shown=status != "closed",
+                     anki_forceable=request.get("forceable", False), anki_open_shown=bool(notes), kanji_links=True, kanji=kanji,
+                     dictionaries=use.dictionaries, audio_link=use.s.card_audio, max_senses=request.get("senses") or use.s.card_senses,
+                     frequency_details=use.s.frequency_details)
+
+    def png(image):
+        data = QBuffer()
+        data.open(QIODevice.OpenModeFlag.WriteOnly)
+        image.save(data, "PNG")
+        return base64.b64encode(bytes(data.data())).decode()
+    icons = {ICON_SCHEME + name: png(card_icon(name, icon_size(scale), ratio, theme)) for name in ICON_NAMES}
+    icons.update({f"{ICON_SCHEME}{BAR}{level}": png(bar_icon(level, scaled(BAR_PX[0], scale), scaled(BAR_PX[1], scale), ratio, theme))
+                  for level in range(1, RARITY_MAX + 1)})
+    back, edge, fore = POPUP_THEMES[theme]
+    answer(request, html=styled_card(body, scale, theme), icons=icons, width=round(POPUP_WIDTH * scale), pad=POPUP_PAD, top=POPUP_TOP,
+           back=back.name(back.NameFormat.HexArgb), edge=edge.name(edge.NameFormat.HexArgb), fore=fore.name(),
+           accent=FURIGANA_COLOR[theme].name(), furigana=round(FURIGANA_PX * scale))
+
+
 def status(request):
     """What the settings show about the link: what answers, and what Uyomi is set to."""
     use = current()
@@ -280,7 +324,8 @@ def status(request):
 
 # ---------------------------------------------------------------- threads
 HANDLERS = {"hello": ("words", hello), "hover": ("words", hover), "other": ("words", other),
-            "anki": ("anki", anki), "add": ("anki", anki), "show": ("anki", show_in_anki), "status": ("anki", status), "audio": ("audio", audio)}
+            "anki": ("anki", anki), "add": ("anki", anki), "show": ("anki", show_in_anki), "status": ("anki", status),
+            "style": ("words", uyomi_card), "audio": ("audio", audio)}
 queues = {name: queue.Queue() for name in ("pages", "words", "anki", "audio")}
 
 

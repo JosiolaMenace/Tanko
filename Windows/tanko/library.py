@@ -16,7 +16,8 @@ from . import books, metadata, names, works
 MODES = ("single", "double", "strip")
 DEFAULTS = {"mode": "double", "backdrop": "Black", "turn": "slide", "full_screen": False, "titles": "mine", "combine": True, "grouping": "Series",
             "sorting": "Title", "filter": "Everything", "uyomi": "", "lookup": True, "rarity": "scale", "show_kanji": False, "geometry": "",
-            "wheel": "zoom", "lookup_key": "", "lookup_delay": 0, "lookup_senses": 0}   # empty or 0: as Uyomi is set
+            "wheel": "zoom", "lookup_key": "", "lookup_delay": 0, "lookup_senses": 0,
+            "card_style": "tanko"}   # empty or 0: as Uyomi is set
 
 
 def home(kind="APPDATA"):
