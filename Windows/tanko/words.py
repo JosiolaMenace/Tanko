@@ -2,14 +2,15 @@
 
 Uyomi's own code (text recognition, dictionaries, Anki) runs in the background with the Python of its source folder, which the reader
 connects in Settings. See Source/Resources/uyomi_helper.py. Nothing about it shows in the app until then."""
+import base64
 import json
 import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QPoint, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, QUrl
-from PySide6.QtGui import QDesktopServices, QGuiApplication, QImage
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+from PySide6.QtCore import QPoint, QPointF, QProcess, QProcessEnvironment, QRectF, Qt, QTimer, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QGuiApplication, QImage, QPainter, QPen, QTextDocument
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QTextBrowser, QVBoxLayout, QWidget
 
 from . import theme
 from .theme import INK, PAPER, RED, LinkButton, Painter, faded, font
@@ -96,7 +97,7 @@ class WordLookup:
         self.rest.timeout.connect(self._look)
         self.leaving = QTimer(reader, singleShot=True, interval=450)   # time enough to cross to the card, or to rest on another word
         self.leaving.timeout.connect(self.close)
-        self.turn = 0
+        self.turn = self.drawing = 0
 
     @property
     def active(self):
@@ -150,7 +151,7 @@ class WordLookup:
             return
         self.rest.stop()
         if self.shown:
-            near = self.card.geometry().adjusted(-8, -8, 8, 8).contains(point.toPoint())
+            near = bool(self.card) and self.card.geometry().adjusted(-8, -8, 8, 8).contains(point.toPoint())
             here = place and place[0] == self.shown["page"] and QRectF(*self.shown["here"]).contains(place[1], place[2])
             if near or here:
                 self.leaving.stop()
@@ -229,10 +230,24 @@ class WordLookup:
         return found
 
     def _draw(self):
+        """The card in the chosen style. Uyomi's own has to be asked for: the one shown stays until it arrives."""
+        self.drawing += 1
+        if self.library["card_style"] != "uyomi":
+            return self._place(Card(self))
+        shown, drawing, anki = self.shown, self.drawing, self.shown["anki"]
+
+        def answer(found):
+            if drawing == self.drawing and self.shown is shown and not self.reader.closed:
+                self._place(UyomiCard(self, found) if found.get("html") else Card(self))   # an older Uyomi: Tankō's card
+        self.uyomi.ask("style", answer, card=shown["word"]["card"], status=anki.get("status"), message=anki.get("message", ""),
+                       forceable=bool(anki.get("forceable")), notes=bool(anki.get("notes")), kanji=self.library["show_kanji"],
+                       senses=self.library["lookup_senses"], ratio=self.reader.devicePixelRatioF())
+
+    def _place(self, card):
         if self.card:
             self.card.hide()
             self.card.deleteLater()
-        self.card = Card(self)
+        self.card = card
         self.card.adjustSize()
         marks, reader = self.marks(), self.reader
         if not marks:
@@ -281,6 +296,15 @@ class WordLookup:
             elif result.get("status") == "error" and not self.reader.closed:
                 self.reader.say(f"{shown['word']['term']} wasn’t added to Anki")
         self.uyomi.ask("add", answer, card=shown["word"]["card"], force=force)
+
+    def link(self, target):
+        """A button of Uyomi's card."""
+        if target == "anki:again" and self.shown and self.shown["anki"].get("status") in ("present", "added"):
+            self.shown["anki"] = {"status": "duplicate", "forceable": True}   # its ✓ adds the word once more
+        action = {"anki:add": self.add, "anki:again": self.add, "anki:open": self.show_in_anki,
+                  "kanji:toggle": self.toggle_kanji, "audio:play": self.play}.get(target)
+        if action:
+            action()
 
     def show_in_anki(self):
         if self.shown and self.shown["anki"].get("notes"):
@@ -406,6 +430,107 @@ class Card(QFrame):
 
     def mousePressEvent(self, event):
         event.accept()
+
+
+class UyomiCard(QWidget):
+    """Uyomi's own card: its HTML and pictures, with what its window paints itself (background and readings)."""
+
+    def __init__(self, words, style):
+        super().__init__(words.reader)
+        self.words, self.style_ = words, style
+        self.setMouseTracking(True)
+        view = self.view = QTextBrowser(self)
+        view.setFrameShape(QFrame.Shape.NoFrame)
+        view.setOpenLinks(False)
+        view.setOpenExternalLinks(False)
+        view.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        view.setStyleSheet(f"QTextBrowser {{ background: transparent; border: none; color: {style['fore']}; }}")
+        view.setMouseTracking(True)
+        view.anchorClicked.connect(lambda url: words.link(url.toString()))
+        view.verticalScrollBar().valueChanged.connect(lambda _: self.update())
+        doc = view.document()
+        doc.setDocumentMargin(0)
+        doc.setDefaultFont(font(13))
+        for name, data in style["icons"].items():
+            doc.addResource(QTextDocument.ResourceType.ImageResource, QUrl(name), QImage.fromData(base64.b64decode(data), "PNG"))
+        doc.setHtml(style["html"])
+        pad, top, width = style["pad"], style["top"], min(style["width"], words.reader.width() - 20)
+        view.setLineWrapMode(QTextBrowser.LineWrapMode.FixedPixelWidth)   # or Qt wraps to the view's width before it has one
+        view.setLineWrapColumnOrWidth(width - 2 * pad)
+        doc.setTextWidth(width - 2 * pad)
+        height = min(int(doc.size().height()) + 2 + top + pad, words.reader.height() - 20)
+        self.setFixedSize(width, height)
+        view.setGeometry(pad, top, width - 2 * pad, height - top - pad)
+        self.over = Readings(self)
+        self.over.setGeometry(0, 0, width, height)
+        self.over.raise_()
+
+    def readings(self):
+        """(place on the card, reading) for each reading Uyomi writes above its kanji. It leaves their names in the text."""
+        doc, offset = self.view.document(), self.view.pos() - QPoint(0, self.view.verticalScrollBar().value())
+        layout, block, plain, glyphs = doc.documentLayout(), doc.begin(), [], {}
+        while block.isValid():
+            corner = layout.blockBoundingRect(block).topLeft() + QPointF(offset)
+            it = block.begin()
+            while not it.atEnd():
+                fragment = it.fragment()
+                it += 1
+                fmt = fragment.charFormat()
+                name = next((n for n in fmt.anchorNames() if n.startswith(("furi:", "glyph:"))), None)
+                at = fragment.position() - block.position()
+                line = block.layout().lineForTextPosition(at)
+                if name is None or not line.isValid():
+                    continue
+                kind, *rest = name.split(":", 3 if name.startswith("glyph:") else 2)
+                count = int(rest[-2])
+                end = min(at + (count if kind == "furi" else fragment.length()), line.textStart() + line.textLength())
+                left, right = (float(v[0] if isinstance(v, tuple) else v) for v in (line.cursorToX(at), line.cursorToX(end)))
+                rect = QRectF(corner.x() + left, corner.y() + line.y(), right - left, line.ascent() + line.descent())
+                if kind == "furi":
+                    plain.append((rect, rest[-1]))
+                else:
+                    glyphs[int(rest[0])] = rect, count, rest[-1]
+            block = block.next()
+        for i, (rect, count, kana) in glyphs.items():
+            for j in range(i + 1, i + count):
+                rect = rect.united(glyphs[j][0]) if j in glyphs else rect
+            plain.append((rect, kana))
+        return [(rect, kana) for rect, kana in plain if kana]
+
+    def paintEvent(self, _):
+        p = Painter(self)
+        p.setPen(QPen(QColor(self.style_["edge"]), 1))
+        p.setBrush(QColor(self.style_["back"]))
+        p.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 14, 14)
+
+    def enterEvent(self, _):
+        self.words.leaving.stop()
+        self.words.rest.stop()
+
+    def leaveEvent(self, _):
+        self.words.left()
+
+    def mousePressEvent(self, event):
+        event.accept()
+
+
+class Readings(QWidget):
+    """The readings, drawn over the text of Uyomi's card and letting the mouse through."""
+
+    def __init__(self, card):
+        super().__init__(card)
+        self.card = card
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.TextAntialiasing)
+        px = self.card.style_["furigana"]
+        p.setFont(font(px, theme.SEMI))
+        p.setPen(QColor(self.card.style_["accent"]))
+        for rect, kana in self.card.readings():
+            p.drawText(QRectF(rect.x(), rect.y() - px, rect.width(), px + 3), Qt.AlignmentFlag.AlignCenter | Qt.TextFlag.TextDontClip, kana)
 
 
 def frequency_mark(word, style):

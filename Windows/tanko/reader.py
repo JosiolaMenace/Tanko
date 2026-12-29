@@ -94,8 +94,7 @@ class Glide(QObject):
 
     def start(self, begin, end, duration, curve=QEasingCurve.Type.Linear):
         self.begin, self.end, self.duration, self.curve, self.since = begin, end, duration / 1000, QEasingCurve(curve), None
-        handle = self.widget.window().windowHandle()   # not widget.screen(): that call can hang PySide here
-        rate = (handle.screen() if handle else QGuiApplication.primaryScreen()).refreshRate()
+        rate = self.widget.screen().refreshRate()
         self.timer.start(max(int(1000 / max(rate, 60)), 4))
 
     def stop(self):

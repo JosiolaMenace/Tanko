@@ -21,7 +21,7 @@ rare ones. In **Word frequency**, in the settings, you can choose its exact **ra
 When the rank isn't known, the card shows the nearest thing it knows.
 
 On Windows, **Settings › Word lookup › Uyomi Settings…** says whether Uyomi, its dictionaries and Anki answer, and lets
-you choose when the card appears (at rest, or while Shift, Ctrl or Alt is held), after how long, and how many meanings it shows.
+you choose when the card appears (at rest, or while Shift, Ctrl or Alt is held), after how long, and how many meanings it shows. **Style** picks Tankō's card or Uyomi's own, in the colours and text size set in Uyomi.
 
 **U** turns the lookup on and off, and **A** adds the word to Anki with its sentence. The card uses Uyomi's language,
 dictionaries and Anki deck. **Disconnect**, in the same place, removes it all.
